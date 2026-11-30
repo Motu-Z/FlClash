@@ -247,9 +247,9 @@ class TunDeviceItem extends ConsumerWidget {
       selector: patchClashConfigProvider.select((state) => state.tun.device),
       onChanged: (ref, value) {
         final tunEnabled = ref.read(patchClashConfigProvider).tun.enable;
-        _tunWriter<String>(
-          (state, next) => state.copyWith.tun(device: next),
-        )(ref, value);
+        ref
+            .read(patchClashConfigProvider.notifier)
+            .update((state) => state.copyWith.tun(device: value));
         if (tunEnabled) {
           dialogs.showBanner(
             isZh

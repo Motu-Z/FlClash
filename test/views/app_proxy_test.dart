@@ -575,10 +575,11 @@ void main() {
     test(
       'demonstrates browser PROCESS-PATH rule precedes domain rules (Bing/Gemini) in generated config',
       () async {
+        const browserPath =
+            r'C:\Program Files\Microsoft\Edge\Application\msedge.exe';
         final browserRule = buildAppProxyRule(
           existingId: 9102,
-          executablePath:
-              r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
+          executablePath: browserPath,
           mode: AppProxyMode.direct,
           availableGroups: const ['NodeGroup'],
         );
@@ -600,14 +601,7 @@ void main() {
                 .cast<String>()
                 .toList();
 
-        expect(
-          rules.indexOf(
-            r'PROCESS-PATH,'
-            r'C:\Program Files\Microsoft\Edge\Application\msedge.exe,'
-            'DIRECT',
-          ),
-          0,
-        );
+        expect(rules.indexOf('PROCESS-PATH,$browserPath,DIRECT'), 0);
         expect(rules.indexOf('DOMAIN-SUFFIX,bing.com,DIRECT'), 1);
         expect(rules.indexOf('DOMAIN-SUFFIX,gemini.google.com,NodeGroup'), 2);
       },
@@ -629,11 +623,7 @@ void main() {
             content: 'gemini.google.com',
             ruleTarget: 'NodeGroup',
           ),
-          Rule(
-            id: 3003,
-            ruleAction: RuleAction.MATCH,
-            ruleTarget: 'NodeGroup',
-          ),
+          Rule(id: 3003, ruleAction: RuleAction.MATCH, ruleTarget: 'NodeGroup'),
         ];
         final ignoredGlobalRule = buildAppProxyRule(
           existingId: 9103,
