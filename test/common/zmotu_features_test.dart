@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:fl_clash/common/app_update.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_models.dart';
@@ -127,17 +126,17 @@ void main() {
 
     test('writes custom tun.device into generated profile config', () async {
       final result = await makeRealProfileTask(
-        MakeRealProfileState(
+        const MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 1,
           rawConfig: <String, dynamic>{'rules': <String>[]},
-          realPatchConfig: const PatchClashConfig(
+          realPatchConfig: PatchClashConfig(
             tun: Tun(enable: true, device: 'ZMotuTun'),
           ),
           appendSystemDns: false,
-          proxyGroups: const [],
-          rules: const [],
-          addedRules: const [],
+          proxyGroups: [],
+          rules: [],
+          addedRules: [],
           defaultUA: 'FlClash-Test',
         ),
       );

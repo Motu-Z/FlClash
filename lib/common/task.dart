@@ -292,9 +292,9 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
   }
   final mitm = mergeMitmModules(realPatchConfig.mitm.hostname, [
     for (final module in data.mitmModules)
-      MitmModuleSource(
-        content: module.content,
-        arguments: module.arguments,
+      parseMitmModule(
+        module.content,
+        values: module.arguments,
         resources: module.resources,
       ),
   ]);
