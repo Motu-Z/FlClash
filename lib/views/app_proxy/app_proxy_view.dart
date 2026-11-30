@@ -133,7 +133,12 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
         builder: (context) => Column(
           children: [
             Padding(
-              padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 8),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                context.contentTopPadding,
+                16,
+                8,
+              ),
               child: Column(
                 spacing: 8,
                 children: [
@@ -145,8 +150,9 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                   if (state.runningProcesses.hasError)
                     _ProcessErrorBanner(
                       isZh: isZh,
-                      onRetry: () =>
-                          ref.read(appProxyProvider.notifier).refreshProcesses(),
+                      onRetry: () => ref
+                          .read(appProxyProvider.notifier)
+                          .refreshProcesses(),
                     ),
                   _FilterBar(
                     filter: state.filter,
@@ -166,7 +172,8 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
             ),
             Expanded(
               child: NullStatusSwitcher(
-                isLoading: state.runningProcesses.isLoading && allEntries.isEmpty,
+                isLoading:
+                    state.runningProcesses.isLoading && allEntries.isEmpty,
                 isEmpty: filteredEntries.isEmpty,
                 isSearching: state.searchQuery.trim().isNotEmpty,
                 nullStatus: NullStatus(
