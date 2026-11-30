@@ -51,13 +51,13 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
           .read(appProxyProvider.notifier)
           .addManualPath(path);
       if (!added && mounted) {
-        globalState.showNotifier(
+        dialogs.showBanner(
           isZh ? '该应用路径已在列表中' : 'Application path is already in the list',
         );
       }
     } on MessageException catch (error) {
       if (mounted) {
-        globalState.showNotifier(error.message);
+        dialogs.showBanner(error.message, level: BannerLevel.error);
       }
     }
   }
@@ -85,7 +85,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
         proxyGroup: proxyGroup,
       );
     } on MessageException catch (error) {
-      globalState.showNotifier(error.message);
+      dialogs.showBanner(error.message, level: BannerLevel.error);
     }
   }
 
@@ -134,12 +134,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
       body: Column(
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              context.contentTopPadding,
-              16,
-              8,
-            ),
+            padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 8),
             child: Column(
               spacing: 8,
               children: [
@@ -182,7 +177,12 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                 illustration: NullStatusIllustration.rules,
               ),
               child: PrismListView(
-                padding: EdgeInsets.fromLTRB(16, 4, 16, 16 + context.bottomInset),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  4,
+                  16,
+                  16 + context.bottomInset,
+                ),
                 itemCount: filteredEntries.length,
                 itemBuilder: (context, index) {
                   final entry = filteredEntries[index];
@@ -193,11 +193,8 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                       entry: entry,
                       availableGroups: availableGroups,
                       isZh: isZh,
-                      onModeSelected: (mode, {proxyGroup}) => _handleSetMode(
-                        entry,
-                        mode,
-                        proxyGroup: proxyGroup,
-                      ),
+                      onModeSelected: (mode, {proxyGroup}) =>
+                          _handleSetMode(entry, mode, proxyGroup: proxyGroup),
                       onRemoveManual: entry.isManual
                           ? () => unawaited(
                               ref
@@ -314,10 +311,7 @@ class _TunStatusBanner extends StatelessWidget {
 }
 
 class _ProcessErrorBanner extends StatelessWidget {
-  const _ProcessErrorBanner({
-    required this.isZh,
-    required this.onRetry,
-  });
+  const _ProcessErrorBanner({required this.isZh, required this.onRetry});
 
   final bool isZh;
   final VoidCallback onRetry;
@@ -389,7 +383,9 @@ class _FilterBar extends StatelessWidget {
           onTap: () => onChanged(AppProxyFilter.all),
         ),
         _FilterChipButton(
-          label: isZh ? '已配置 ($configuredCount)' : 'Configured ($configuredCount)',
+          label: isZh
+              ? '已配置 ($configuredCount)'
+              : 'Configured ($configuredCount)',
           selected: filter == AppProxyFilter.configured,
           onTap: () => onChanged(AppProxyFilter.configured),
         ),
@@ -422,10 +418,7 @@ class _FilterChipButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: bg,
-          shape: AppShape.full,
-        ),
+        decoration: ShapeDecoration(color: bg, shape: AppShape.full),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: Text(
@@ -550,9 +543,7 @@ class _AppProxyRow extends StatelessWidget {
             ),
             if (availableGroups.isEmpty)
               PopupMenuItem(
-                label: isZh
-                    ? 'PROXY（无可用代理组）'
-                    : 'PROXY (No active group)',
+                label: isZh ? 'PROXY（无可用代理组）' : 'PROXY (No active group)',
                 onPressed: () => onModeSelected(AppProxyMode.proxy),
               )
             else
@@ -563,14 +554,10 @@ class _AppProxyRow extends StatelessWidget {
                       entry.mode == AppProxyMode.proxy &&
                       entry.targetGroup == group,
                   section: group == availableGroups.first
-                      ? PopupMenuSection(
-                          title: isZh ? '选择代理组' : 'Proxy Group',
-                        )
+                      ? PopupMenuSection(title: isZh ? '选择代理组' : 'Proxy Group')
                       : null,
-                  onPressed: () => onModeSelected(
-                    AppProxyMode.proxy,
-                    proxyGroup: group,
-                  ),
+                  onPressed: () =>
+                      onModeSelected(AppProxyMode.proxy, proxyGroup: group),
                 ),
             if (onRemoveManual != null)
               PopupMenuItem(
@@ -589,11 +576,12 @@ class _AppProxyRow extends StatelessWidget {
 
   String _modeLabel(AppProxyEntry entry, bool validGroup) {
     return switch (entry.mode) {
-      AppProxyMode.proxy => validGroup
-          ? 'PROXY · ${entry.targetGroup}'
-          : (isZh
-                ? '无效组: ${entry.targetGroup ?? ''}'
-                : 'Invalid: ${entry.targetGroup ?? ''}'),
+      AppProxyMode.proxy =>
+        validGroup
+            ? 'PROXY · ${entry.targetGroup}'
+            : (isZh
+                  ? '无效组: ${entry.targetGroup ?? ''}'
+                  : 'Invalid: ${entry.targetGroup ?? ''}'),
       AppProxyMode.direct => 'DIRECT',
       AppProxyMode.block => 'BLOCK',
       null => isZh ? '默认' : 'Default',

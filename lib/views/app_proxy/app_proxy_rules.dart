@@ -76,9 +76,7 @@ Rule buildAppProxyRule({
         rule,
   ];
   final primary = matching.firstOrNull;
-  final duplicateIds = [
-    for (final rule in matching.skip(1)) rule.id,
-  ];
+  final duplicateIds = [for (final rule in matching.skip(1)) rule.id];
   final updatedRule = buildAppProxyRule(
     existingId: primary?.id,
     existingOrder: primary?.order,

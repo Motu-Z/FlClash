@@ -57,50 +57,56 @@ void main() {
       );
     });
 
-    test('rejects missing or non-existent proxy group without hardcoding PROXY', () {
-      expect(
-        () => buildAppProxyRule(
-          executablePath: r'C:\Apps\app.exe',
+    test(
+      'rejects missing or non-existent proxy group without hardcoding PROXY',
+      () {
+        expect(
+          () => buildAppProxyRule(
+            executablePath: r'C:\Apps\app.exe',
+            mode: AppProxyMode.proxy,
+            proxyGroup: 'PROXY',
+            availableGroups: groups,
+          ),
+          throwsA(isA<MessageException>()),
+        );
+        expect(
+          () => buildAppProxyRule(
+            executablePath: r'C:\Apps\app.exe',
+            mode: AppProxyMode.proxy,
+            availableGroups: const [],
+          ),
+          throwsA(isA<MessageException>()),
+        );
+      },
+    );
+
+    test(
+      'preserves spaces and Unicode characters and rejects commas in paths',
+      () {
+        const path = r'C:\Program Files (x86)\腾讯软件\微信客户端 2.0\WeChat.exe';
+        final rule = buildAppProxyRule(
+          executablePath: path,
           mode: AppProxyMode.proxy,
-          proxyGroup: 'PROXY',
+          proxyGroup: 'Auto',
           availableGroups: groups,
-        ),
-        throwsA(isA<MessageException>()),
-      );
-      expect(
-        () => buildAppProxyRule(
-          executablePath: r'C:\Apps\app.exe',
-          mode: AppProxyMode.proxy,
-          availableGroups: const [],
-        ),
-        throwsA(isA<MessageException>()),
-      );
-    });
+        );
 
-    test('preserves spaces and Unicode characters and rejects commas in paths', () {
-      const path = r'C:\Program Files (x86)\腾讯软件\微信客户端 2.0\WeChat.exe';
-      final rule = buildAppProxyRule(
-        executablePath: path,
-        mode: AppProxyMode.proxy,
-        proxyGroup: 'Auto',
-        availableGroups: groups,
-      );
+        expect(rule.rawValue, 'PROCESS-PATH,$path,Auto');
+        final reparsed = Rule.parse(rule.rawValue);
+        expect(reparsed.ruleAction, RuleAction.PROCESS_PATH);
+        expect(reparsed.content, path);
+        expect(reparsed.ruleTarget, 'Auto');
 
-      expect(rule.rawValue, 'PROCESS-PATH,$path,Auto');
-      final reparsed = Rule.parse(rule.rawValue);
-      expect(reparsed.ruleAction, RuleAction.PROCESS_PATH);
-      expect(reparsed.content, path);
-      expect(reparsed.ruleTarget, 'Auto');
-
-      expect(
-        () => buildAppProxyRule(
-          executablePath: r'C:\Apps\Bad,Path\app.exe',
-          mode: AppProxyMode.direct,
-          availableGroups: groups,
-        ),
-        throwsA(isA<MessageException>()),
-      );
-    });
+        expect(
+          () => buildAppProxyRule(
+            executablePath: r'C:\Apps\Bad,Path\app.exe',
+            mode: AppProxyMode.direct,
+            availableGroups: groups,
+          ),
+          throwsA(isA<MessageException>()),
+        );
+      },
+    );
   });
 
   group('AppProxy mode switching and deduplication', () {
@@ -148,85 +154,88 @@ void main() {
   });
 
   group('AppProxy process merging, manual apps, and missing path detection', () {
-    test('merges same-path processes and manual entries without merging different paths', () {
-      final running = [
-        const RunningProcessInfo(
-          pid: 1001,
-          name: 'app.exe',
-          executablePath: r'C:\Apps\Alpha\app.exe',
-        ),
-        const RunningProcessInfo(
-          pid: 1002,
-          name: 'app.exe',
-          executablePath: r'c:\apps\alpha\app.exe',
-        ),
-        const RunningProcessInfo(
-          pid: 2001,
-          name: 'app.exe',
-          executablePath: r'D:\Tools\Beta\app.exe',
-        ),
-      ];
-      final globalRules = [
-        const Rule(
-          id: 50,
-          ruleAction: RuleAction.PROCESS_PATH,
-          content: r'C:\Apps\Alpha\app.exe',
-          ruleTarget: 'HK',
-        ),
-        const Rule(
-          id: 51,
-          ruleAction: RuleAction.PROCESS_PATH,
-          content: r'C:\Offline\ClosedApp.exe',
-          ruleTarget: 'REJECT',
-        ),
-      ];
+    test(
+      'merges same-path processes and manual entries without merging different paths',
+      () {
+        final running = [
+          const RunningProcessInfo(
+            pid: 1001,
+            name: 'app.exe',
+            executablePath: r'C:\Apps\Alpha\app.exe',
+          ),
+          const RunningProcessInfo(
+            pid: 1002,
+            name: 'app.exe',
+            executablePath: r'c:\apps\alpha\app.exe',
+          ),
+          const RunningProcessInfo(
+            pid: 2001,
+            name: 'app.exe',
+            executablePath: r'D:\Tools\Beta\app.exe',
+          ),
+        ];
+        final globalRules = [
+          const Rule(
+            id: 50,
+            ruleAction: RuleAction.PROCESS_PATH,
+            content: r'C:\Apps\Alpha\app.exe',
+            ruleTarget: 'HK',
+          ),
+          const Rule(
+            id: 51,
+            ruleAction: RuleAction.PROCESS_PATH,
+            content: r'C:\Offline\ClosedApp.exe',
+            ruleTarget: 'REJECT',
+          ),
+        ];
 
-      final merged = mergeRunningAndConfiguredApps(
-        runningProcesses: running,
-        globalRules: globalRules,
-        manualPaths: const [
-          r'c:\apps\alpha\app.exe',
-          r'D:\Apps\Example\example.exe',
-          r'd:\apps\example\example.exe',
-        ],
-        missingPaths: const {r'd:\apps\example\example.exe'},
-      );
+        final merged = mergeRunningAndConfiguredApps(
+          runningProcesses: running,
+          globalRules: globalRules,
+          manualPaths: const [
+            r'c:\apps\alpha\app.exe',
+            r'D:\Apps\Example\example.exe',
+            r'd:\apps\example\example.exe',
+          ],
+          missingPaths: const {r'd:\apps\example\example.exe'},
+        );
 
-      expect(merged.length, 4);
+        expect(merged.length, 4);
 
-      final alpha = merged.firstWhere(
-        (item) => item.normalizedPath == r'c:\apps\alpha\app.exe',
-      );
-      expect(alpha.pids, [1001, 1002]);
-      expect(alpha.mode, AppProxyMode.proxy);
-      expect(alpha.targetGroup, 'HK');
-      expect(alpha.isRunning, isTrue);
-      expect(alpha.isManual, isTrue);
-      expect(alpha.pathExists, isTrue);
+        final alpha = merged.firstWhere(
+          (item) => item.normalizedPath == r'c:\apps\alpha\app.exe',
+        );
+        expect(alpha.pids, [1001, 1002]);
+        expect(alpha.mode, AppProxyMode.proxy);
+        expect(alpha.targetGroup, 'HK');
+        expect(alpha.isRunning, isTrue);
+        expect(alpha.isManual, isTrue);
+        expect(alpha.pathExists, isTrue);
 
-      final beta = merged.firstWhere(
-        (item) => item.normalizedPath == r'd:\tools\beta\app.exe',
-      );
-      expect(beta.pids, [2001]);
-      expect(beta.mode, isNull);
-      expect(beta.isManual, isFalse);
+        final beta = merged.firstWhere(
+          (item) => item.normalizedPath == r'd:\tools\beta\app.exe',
+        );
+        expect(beta.pids, [2001]);
+        expect(beta.mode, isNull);
+        expect(beta.isManual, isFalse);
 
-      final manual = merged.firstWhere(
-        (item) => item.normalizedPath == r'd:\apps\example\example.exe',
-      );
-      expect(manual.pids, isEmpty);
-      expect(manual.mode, isNull);
-      expect(manual.isManual, isTrue);
-      expect(manual.pathExists, isFalse);
+        final manual = merged.firstWhere(
+          (item) => item.normalizedPath == r'd:\apps\example\example.exe',
+        );
+        expect(manual.pids, isEmpty);
+        expect(manual.mode, isNull);
+        expect(manual.isManual, isTrue);
+        expect(manual.pathExists, isFalse);
 
-      final offline = merged.firstWhere(
-        (item) => item.normalizedPath == r'c:\offline\closedapp.exe',
-      );
-      expect(offline.pids, isEmpty);
-      expect(offline.isRunning, isFalse);
-      expect(offline.mode, AppProxyMode.block);
-      expect(offline.pathExists, isTrue);
-    });
+        final offline = merged.firstWhere(
+          (item) => item.normalizedPath == r'c:\offline\closedapp.exe',
+        );
+        expect(offline.pids, isEmpty);
+        expect(offline.isRunning, isFalse);
+        expect(offline.mode, AppProxyMode.block);
+        expect(offline.pathExists, isTrue);
+      },
+    );
   });
 
   group('AppProxy manual path persistence across restarts', () {
@@ -238,77 +247,83 @@ void main() {
       AppProxyNotifier.checkPathExists = (_) async => false;
     });
 
-    test('persists manual EXE paths in default mode and deduplicates case-insensitively', () async {
-      final container1 = ProviderContainer();
-      addTearDown(container1.dispose);
+    test(
+      'persists manual EXE paths in default mode and deduplicates case-insensitively',
+      () async {
+        final container1 = ProviderContainer();
+        addTearDown(container1.dispose);
 
-      final notifier1 = container1.read(appProxyProvider.notifier);
-      await notifier1.loadPersistedApps();
+        final notifier1 = container1.read(appProxyProvider.notifier);
+        await notifier1.loadPersistedApps();
 
-      final addedFirst = await notifier1.addManualPath(
-        r'D:\Apps\Example\example.exe',
-      );
-      final addedDup = await notifier1.addManualPath(
-        r'd:\apps\example\example.exe',
-      );
-      expect(addedFirst, isTrue);
-      expect(addedDup, isFalse);
+        final addedFirst = await notifier1.addManualPath(
+          r'D:\Apps\Example\example.exe',
+        );
+        final addedDup = await notifier1.addManualPath(
+          r'd:\apps\example\example.exe',
+        );
+        expect(addedFirst, isTrue);
+        expect(addedDup, isFalse);
 
-      final saved = await preferences.getWindowsAppProxyPaths();
-      expect(saved, [r'D:\Apps\Example\example.exe']);
+        final saved = await preferences.getWindowsAppProxyPaths();
+        expect(saved, [r'D:\Apps\Example\example.exe']);
 
-      final container2 = ProviderContainer();
-      addTearDown(container2.dispose);
-      await container2.read(appProxyProvider.notifier).loadPersistedApps();
+        final container2 = ProviderContainer();
+        addTearDown(container2.dispose);
+        await container2.read(appProxyProvider.notifier).loadPersistedApps();
 
-      final restoredState = container2.read(appProxyProvider);
-      expect(restoredState.manualPaths, [r'D:\Apps\Example\example.exe']);
-      expect(
-        restoredState.missingPaths,
-        contains(r'd:\apps\example\example.exe'),
-      );
+        final restoredState = container2.read(appProxyProvider);
+        expect(restoredState.manualPaths, [r'D:\Apps\Example\example.exe']);
+        expect(
+          restoredState.missingPaths,
+          contains(r'd:\apps\example\example.exe'),
+        );
 
-      await container2
-          .read(appProxyProvider.notifier)
-          .removeManualPath(r'D:\Apps\Example\example.exe');
-      expect(await preferences.getWindowsAppProxyPaths(), isEmpty);
-    });
+        await container2
+            .read(appProxyProvider.notifier)
+            .removeManualPath(r'D:\Apps\Example\example.exe');
+        expect(await preferences.getWindowsAppProxyPaths(), isEmpty);
+      },
+    );
 
-    test('serializes initial load with immediate addManualPath and allows comma paths in manual list', () async {
-      final readStarted = Completer<void>();
-      final readCompleter = Completer<List<String>>();
-      var persisted = <String>[];
-      AppProxyNotifier.readManualPaths = () {
-        if (!readStarted.isCompleted) {
-          readStarted.complete();
-        }
-        return readCompleter.future;
-      };
-      AppProxyNotifier.writeManualPaths = (paths) async {
-        persisted = List<String>.from(paths);
-      };
+    test(
+      'serializes initial load with immediate addManualPath and allows comma paths in manual list',
+      () async {
+        final readStarted = Completer<void>();
+        final readCompleter = Completer<List<String>>();
+        var persisted = <String>[];
+        AppProxyNotifier.readManualPaths = () {
+          if (!readStarted.isCompleted) {
+            readStarted.complete();
+          }
+          return readCompleter.future;
+        };
+        AppProxyNotifier.writeManualPaths = (paths) async {
+          persisted = List<String>.from(paths);
+        };
 
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final notifier = container.read(appProxyProvider.notifier);
-      await readStarted.future;
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final notifier = container.read(appProxyProvider.notifier);
+        await readStarted.future;
 
-      final addNewFuture = notifier.addManualPath(r'D:\Apps\New\new.exe');
-      final addCommaFuture = notifier.addManualPath(
-        r'D:\Apps\Comma,App\app.exe',
-      );
+        final addNewFuture = notifier.addManualPath(r'D:\Apps\New\new.exe');
+        final addCommaFuture = notifier.addManualPath(
+          r'D:\Apps\Comma,App\app.exe',
+        );
 
-      readCompleter.complete([r'C:\Apps\Old\old.exe']);
+        readCompleter.complete([r'C:\Apps\Old\old.exe']);
 
-      expect(await addNewFuture, isTrue);
-      expect(await addCommaFuture, isTrue);
-      expect(persisted, [
-        r'C:\Apps\Old\old.exe',
-        r'D:\Apps\New\new.exe',
-        r'D:\Apps\Comma,App\app.exe',
-      ]);
-      expect(container.read(appProxyProvider).manualPaths, persisted);
-    });
+        expect(await addNewFuture, isTrue);
+        expect(await addCommaFuture, isTrue);
+        expect(persisted, [
+          r'C:\Apps\Old\old.exe',
+          r'D:\Apps\New\new.exe',
+          r'D:\Apps\Comma,App\app.exe',
+        ]);
+        expect(container.read(appProxyProvider).manualPaths, persisted);
+      },
+    );
   });
 
   group('AppProxy Drift persistence, subscription update, and priority', () {
@@ -325,81 +340,80 @@ void main() {
       await db.close();
     });
 
-    test('persists global PROCESS-PATH rules across reload and subscription updates', () async {
-      final appRule = buildAppProxyRule(
-        existingId: 9001,
-        existingOrder: 'a',
-        executablePath: r'C:\Program Files\My App\测试.exe',
-        mode: AppProxyMode.proxy,
-        proxyGroup: 'NodeGroup',
-        availableGroups: const ['NodeGroup'],
-      );
-      await db.rulesDao.putRule(appRule);
+    test(
+      'persists global PROCESS-PATH rules across reload and subscription updates',
+      () async {
+        final appRule = buildAppProxyRule(
+          existingId: 9001,
+          existingOrder: 'a',
+          executablePath: r'C:\Program Files\My App\测试.exe',
+          mode: AppProxyMode.proxy,
+          proxyGroup: 'NodeGroup',
+          availableGroups: const ['NodeGroup'],
+        );
+        await db.rulesDao.putRule(appRule);
 
-      await db.batch((b) {
-        db.rulesDao.setProfileRulesWithBatch(1, b, const [
-          Rule(
-            id: 2001,
-            ruleAction: RuleAction.DOMAIN_SUFFIX,
-            content: 'example.com',
-            ruleTarget: 'DIRECT',
+        await db.batch((b) {
+          db.rulesDao.setProfileRulesWithBatch(1, b, const [
+            Rule(
+              id: 2001,
+              ruleAction: RuleAction.DOMAIN_SUFFIX,
+              content: 'example.com',
+              ruleTarget: 'DIRECT',
+            ),
+          ]);
+        });
+
+        final reloadedGlobal = await db.rulesDao.queryGlobalRules().get();
+        expect(reloadedGlobal.length, 1);
+        expect(reloadedGlobal.first.ruleAction, RuleAction.PROCESS_PATH);
+        expect(reloadedGlobal.first.content, r'C:\Program Files\My App\测试.exe');
+        expect(reloadedGlobal.first.ruleTarget, 'NodeGroup');
+
+        await db.batch((b) {
+          db.rulesDao.setProfileRulesWithBatch(1, b, const [
+            Rule(id: 2002, ruleAction: RuleAction.MATCH, ruleTarget: 'DIRECT'),
+          ]);
+        });
+
+        final afterSubUpdate = await db.rulesDao.queryGlobalRules().get();
+        expect(afterSubUpdate.map((r) => r.id), [9001]);
+      },
+    );
+
+    test(
+      'places global PROCESS-PATH rules ahead of subscription rules in makeRealProfileTask',
+      () async {
+        final appRule = buildAppProxyRule(
+          existingId: 9002,
+          executablePath: r'C:\Program Files\Game\game.exe',
+          mode: AppProxyMode.direct,
+          availableGroups: const ['Auto'],
+        );
+        final result = await makeRealProfileTask(
+          MakeRealProfileState(
+            profilesPath: '/profiles',
+            profileId: 1,
+            rawConfig: <String, dynamic>{
+              'rules': <String>['DOMAIN-SUFFIX,google.com,Auto', 'MATCH,Auto'],
+            },
+            realPatchConfig: const PatchClashConfig(),
+            appendSystemDns: false,
+            proxyGroups: const [],
+            rules: const [],
+            addedRules: [appRule],
+            defaultUA: 'FlClash-Test',
           ),
+        );
+        final config = loadYaml(result.yaml) as YamlMap;
+        final rules = (config['rules'] as YamlList).cast<String>().toList();
+
+        expect(rules, [
+          r'PROCESS-PATH,C:\Program Files\Game\game.exe,DIRECT',
+          'DOMAIN-SUFFIX,google.com,Auto',
+          'MATCH,Auto',
         ]);
-      });
-
-      final reloadedGlobal = await db.rulesDao.queryGlobalRules().get();
-      expect(reloadedGlobal.length, 1);
-      expect(reloadedGlobal.first.ruleAction, RuleAction.PROCESS_PATH);
-      expect(reloadedGlobal.first.content, r'C:\Program Files\My App\测试.exe');
-      expect(reloadedGlobal.first.ruleTarget, 'NodeGroup');
-
-      await db.batch((b) {
-        db.rulesDao.setProfileRulesWithBatch(1, b, const [
-          Rule(
-            id: 2002,
-            ruleAction: RuleAction.MATCH,
-            ruleTarget: 'DIRECT',
-          ),
-        ]);
-      });
-
-      final afterSubUpdate = await db.rulesDao.queryGlobalRules().get();
-      expect(afterSubUpdate.map((r) => r.id), [9001]);
-    });
-
-    test('places global PROCESS-PATH rules ahead of subscription rules in makeRealProfileTask', () async {
-      final appRule = buildAppProxyRule(
-        existingId: 9002,
-        executablePath: r'C:\Program Files\Game\game.exe',
-        mode: AppProxyMode.direct,
-        availableGroups: const ['Auto'],
-      );
-      final result = await makeRealProfileTask(
-        MakeRealProfileState(
-          profilesPath: '/profiles',
-          profileId: 1,
-          rawConfig: <String, dynamic>{
-            'rules': <String>[
-              'DOMAIN-SUFFIX,google.com,Auto',
-              'MATCH,Auto',
-            ],
-          },
-          realPatchConfig: const PatchClashConfig(),
-          appendSystemDns: false,
-          proxyGroups: const [],
-          rules: const [],
-          addedRules: [appRule],
-          defaultUA: 'FlClash-Test',
-        ),
-      );
-      final config = loadYaml(result.yaml) as YamlMap;
-      final rules = (config['rules'] as YamlList).cast<String>().toList();
-
-      expect(rules, [
-        r'PROCESS-PATH,C:\Program Files\Game\game.exe,DIRECT',
-        'DOMAIN-SUFFIX,google.com,Auto',
-        'MATCH,Auto',
-      ]);
-    });
+      },
+    );
   });
 }

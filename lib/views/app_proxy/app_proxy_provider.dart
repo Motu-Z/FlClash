@@ -20,7 +20,8 @@ typedef PathExistsChecker = Future<bool> Function(String path);
 
 class AppProxyState {
   const AppProxyState({
-    this.runningProcesses = const AsyncValue<List<RunningProcessInfo>>.loading(),
+    this.runningProcesses =
+        const AsyncValue<List<RunningProcessInfo>>.loading(),
     this.manualPaths = const <String>[],
     this.missingPaths = const <String>{},
     this.searchQuery = '',
@@ -140,7 +141,8 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
   Future<void> verifyOfflinePaths() async {
     final generation = ++_verifyGeneration;
     final runningSet = {
-      for (final proc in state.runningProcesses.value ?? const <RunningProcessInfo>[])
+      for (final proc
+          in state.runningProcesses.value ?? const <RunningProcessInfo>[])
         normalizeWindowsExecutablePath(proc.executablePath),
     };
     final globalRules = ref.read(globalRulesProvider).value ?? const <Rule>[];

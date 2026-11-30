@@ -81,7 +81,9 @@ String executableFileName(String path) {
 
 String deriveAppDisplayName(String executablePath, {String? processName}) {
   final fileName = executableFileName(executablePath);
-  final candidate = fileName.isNotEmpty ? fileName : (processName?.trim() ?? '');
+  final candidate = fileName.isNotEmpty
+      ? fileName
+      : (processName?.trim() ?? '');
   if (candidate.toLowerCase().endsWith('.exe') && candidate.length > 4) {
     return candidate.substring(0, candidate.length - 4);
   }

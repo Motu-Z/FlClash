@@ -4051,7 +4051,12 @@ fn pde_ffi_dispatcher_primary_impl(
         }
         79 => wire__crate__api__window__window_unmaximize_impl(port, ptr, rust_vec_len, data_len),
         80 => wire__crate__api__editor__words_extract_impl(port, ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__process__running_processes_json_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__process__running_processes_json_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
         _ => unreachable!(),
     }
 }
