@@ -129,8 +129,9 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
           icon: const GlyphIcon(AppGlyphs.refresh),
         ),
       ],
-      body: Column(
-        children: [
+      body: Builder(
+        builder: (context) => Column(
+          children: [
           Padding(
             padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 8),
             child: Column(
@@ -206,7 +207,8 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
               ),
             ),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }
