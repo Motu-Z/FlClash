@@ -6,6 +6,7 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/about.dart';
 import 'package:fl_clash/views/access.dart';
+import 'package:fl_clash/views/app_proxy/app_proxy_view.dart';
 import 'package:fl_clash/views/backup_and_restore.dart';
 import 'package:fl_clash/views/config/general.dart';
 import 'package:fl_clash/views/hotkey.dart';
@@ -68,6 +69,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         const _ThemeItem(),
         if (system.isDesktop) const _HotkeyItem(),
         if (system.isAndroid) const _AccessItem(),
+        if (system.isWindows) const _AppProxyItem(),
         const _BackupItem(),
         const _AdvancedConfigItem(),
         const _GeneralItem(),
@@ -181,6 +183,20 @@ class _HotkeyItem extends StatelessWidget {
       leading: const GlyphIcon(AppGlyphs.keyboard),
       title: Text(context.appLocalizations.hotkeyManagement),
       widget: const HotKeyView(),
+    );
+  }
+}
+
+class _AppProxyItem extends StatelessWidget {
+  const _AppProxyItem();
+
+  @override
+  Widget build(BuildContext context) {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    return ListItem.open(
+      leading: const GlyphIcon(AppGlyphs.appsList),
+      title: Text(isZh ? '应用代理' : 'App Proxy'),
+      widget: const AppProxyView(),
     );
   }
 }

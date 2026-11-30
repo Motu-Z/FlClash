@@ -1701,6 +1701,38 @@ fn wire__crate__api__device__os_major_version_impl(
         },
     )
 }
+fn wire__crate__api__process__running_processes_json_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "running_processes_json",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::process::running_processes_json())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__launch__read_local_machine_dword_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4019,6 +4051,7 @@ fn pde_ffi_dispatcher_primary_impl(
         }
         79 => wire__crate__api__window__window_unmaximize_impl(port, ptr, rust_vec_len, data_len),
         80 => wire__crate__api__editor__words_extract_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__process__running_processes_json_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

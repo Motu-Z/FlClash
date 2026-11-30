@@ -8,6 +8,7 @@ mod hotkey;
 mod ipc;
 mod launch;
 mod network;
+mod process;
 mod proxy;
 mod script;
 mod tray;

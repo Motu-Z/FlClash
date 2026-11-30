@@ -179,6 +179,25 @@ class Preferences {
     await sharedPreferencesIns?.setString(bootRecordKey, json.encode(record));
   }
 
+  Future<List<String>> getWindowsAppProxyPaths() async {
+    try {
+      final sharedPreferencesIns = await _store.value;
+      return sharedPreferencesIns?.getStringList(windowsAppProxyPathsKey) ??
+          const <String>[];
+    } catch (e) {
+      commonPrint.log(
+        'getWindowsAppProxyPaths error ${e.toString()}',
+        logLevel: LogLevel.warning,
+      );
+      return const <String>[];
+    }
+  }
+
+  Future<void> saveWindowsAppProxyPaths(List<String> paths) async {
+    final sharedPreferencesIns = await _store.value;
+    await sharedPreferencesIns?.setStringList(windowsAppProxyPathsKey, paths);
+  }
+
   Future<void> clearPreferences() async {
     final sharedPreferencesIns = await _store.value;
     await sharedPreferencesIns?.clear();

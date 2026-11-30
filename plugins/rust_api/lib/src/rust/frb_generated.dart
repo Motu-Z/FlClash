@@ -231,6 +231,8 @@ abstract class RustLibApi extends BaseApi {
 
   Future<int> crateApiDeviceOsMajorVersion();
 
+  Future<String> crateApiProcessRunningProcessesJson();
+
   int? crateApiLaunchReadLocalMachineDword({
     required String key,
     required String value,
@@ -1602,6 +1604,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiDeviceOsMajorVersionConstMeta =>
       const TaskConstMeta(debugName: "os_major_version", argNames: []);
+
+  @override
+  Future<String> crateApiProcessRunningProcessesJson() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 81,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiProcessRunningProcessesJsonConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiProcessRunningProcessesJsonConstMeta =>
+      const TaskConstMeta(debugName: "running_processes_json", argNames: []);
 
   @override
   int? crateApiLaunchReadLocalMachineDword({
