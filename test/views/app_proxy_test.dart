@@ -454,6 +454,11 @@ void main() {
       'rules': List<String>.from(subscriptionRules),
     };
 
+    List<String> extractRules(RealProfile profile) =>
+        ((loadYaml(profile.yaml) as YamlMap)['rules'] as YamlList)
+            .cast<String>()
+            .toList();
+
     test(
       'preserves exact subscription rules, rule-providers, and MATCH when no app rules are set',
       () async {
@@ -508,10 +513,7 @@ void main() {
             defaultUA: 'FlClash-Test',
           ),
         );
-        final proxyRules =
-            ((loadYaml(proxyConfig.yaml) as YamlMap)['rules'] as YamlList)
-                .cast<String>()
-                .toList();
+        final proxyRules = extractRules(proxyConfig);
         expect(proxyRules, [
           'PROCESS-PATH,$gamePath,BackupGroup',
           ...subscriptionRules,
@@ -536,10 +538,7 @@ void main() {
             defaultUA: 'FlClash-Test',
           ),
         );
-        final blockRules =
-            ((loadYaml(blockConfig.yaml) as YamlMap)['rules'] as YamlList)
-                .cast<String>()
-                .toList();
+        final blockRules = extractRules(blockConfig);
         expect(blockRules, [
           'PROCESS-PATH,$gamePath,REJECT',
           ...subscriptionRules,
@@ -564,10 +563,7 @@ void main() {
             defaultUA: 'FlClash-Test',
           ),
         );
-        final defaultRules =
-            ((loadYaml(defaultConfig.yaml) as YamlMap)['rules'] as YamlList)
-                .cast<String>()
-                .toList();
+        final defaultRules = extractRules(defaultConfig);
         expect(defaultRules, subscriptionRules);
       },
     );
@@ -596,10 +592,7 @@ void main() {
             defaultUA: 'FlClash-Test',
           ),
         );
-        final rules =
-            ((loadYaml(result.yaml) as YamlMap)['rules'] as YamlList)
-                .cast<String>()
-                .toList();
+        final rules = extractRules(result);
 
         expect(rules.indexOf('PROCESS-PATH,$browserPath,DIRECT'), 0);
         expect(rules.indexOf('DOMAIN-SUFFIX,bing.com,DIRECT'), 1);
@@ -645,10 +638,7 @@ void main() {
             defaultUA: 'FlClash-Test',
           ),
         );
-        final rules =
-            ((loadYaml(result.yaml) as YamlMap)['rules'] as YamlList)
-                .cast<String>()
-                .toList();
+        final rules = extractRules(result);
 
         expect(rules, [
           'DOMAIN-SUFFIX,bing.com,DIRECT',
