@@ -67,9 +67,7 @@ String extractDomainSuffix(String host) {
   return parts.sublist(parts.length - 2).join('.');
 }
 
-List<ConnectionRuleCandidate> buildConnectionRuleCandidates(
-  Metadata metadata,
-) {
+List<ConnectionRuleCandidate> buildConnectionRuleCandidates(Metadata metadata) {
   final candidates = <ConnectionRuleCandidate>[];
   final host = metadata.host.trim();
   if (host.isNotEmpty) {
@@ -122,11 +120,8 @@ String normalizeRuleMatchContent(RuleAction action, String content) {
   return trimmed;
 }
 
-RuleAction? _ruleActionFromTrackerName(String rawRule) {
-  final normalized = rawRule
-      .trim()
-      .toLowerCase()
-      .replaceAll(RegExp('[_-]'), '');
+RuleAction? _ruleActionFromTrackerName(String rule) {
+  final normalized = rule.trim().toLowerCase().replaceAll(RegExp('[_-]'), '');
   return switch (normalized) {
     'domain' => RuleAction.DOMAIN,
     'domainsuffix' => RuleAction.DOMAIN_SUFFIX,

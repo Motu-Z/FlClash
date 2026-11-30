@@ -836,7 +836,7 @@ void main() {
           overrides: [
             currentProfileProvider.overrideWith((ref) => customProfile),
             groupsProvider.overrideWithBuild(
-              (_, _) => const [
+              (_, _) => const <Group>[
                 Group(name: 'HK-Node', type: GroupType.Selector),
               ],
             ),
@@ -878,10 +878,7 @@ void main() {
         expect(customRules.length, 2);
         expect(customRules.first.ruleAction, RuleAction.PROCESS_PATH);
         expect(customRules.first.ruleTarget, 'HK-Node');
-        expect(
-          container.read(appProxyActiveRulesProvider).value,
-          customRules,
-        );
+        expect(container.read(appProxyActiveRulesProvider).value, customRules);
 
         final built = await makeRealProfileTask(
           MakeRealProfileState(

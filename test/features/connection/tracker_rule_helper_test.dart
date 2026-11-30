@@ -330,7 +330,7 @@ void main() {
                 () => _FakeProfileRules(const [matchedRule]),
               ),
               globalRulesProvider.overrideWith(
-                () => _FakeGlobalRules(const []),
+                () => _FakeGlobalRules(const <Rule>[]),
               ),
             ],
             homeBuilder: (child) => HostScaffold(body: child),
