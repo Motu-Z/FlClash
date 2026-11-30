@@ -37,6 +37,17 @@ class TrackerMenuScope extends InheritedWidget {
   bool updateShouldNotify(TrackerMenuScope oldWidget) => false;
 }
 
+void watchConnectionRuleSources(WidgetRef ref) {
+  final profile = ref.watch(currentProfileProvider);
+  if (profile == null) {
+    return;
+  }
+  ref.watch(profileRulesProvider(profile.id));
+  if (availableRuleScopes(profile).contains(ConnectionRuleScope.global)) {
+    ref.watch(globalRulesProvider);
+  }
+}
+
 /// What the ⋯ at the head of a connection's detail offers.
 List<PopupMenuItem> trackerDetailMenuItems(
   BuildContext context,

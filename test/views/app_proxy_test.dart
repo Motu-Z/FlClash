@@ -20,6 +20,7 @@ import 'package:rust_api/rust_api.dart' show RunningProcessInfo;
 import '../helpers/app_paths.dart';
 import '../helpers/preferences.dart';
 
+
 class _TestGlobalRules extends GlobalRules {
   _TestGlobalRules(this.loader);
 
@@ -860,7 +861,10 @@ void main() {
         );
         addTearDown(container.dispose);
 
-        container.read(setupActionProvider.notifier);
+        container.listen(setupActionProvider, (_, _) {});
+        container.listen(profileRulesProvider(42), (_, _) {});
+        container.listen(globalRulesProvider, (_, _) {});
+        container.listen(appProxyActiveRulesProvider, (_, _) {});
         await container.read(profileRulesProvider(42).future);
         await container.read(globalRulesProvider.future);
 
@@ -935,6 +939,7 @@ void main() {
         );
         addTearDown(container.dispose);
 
+        container.listen(globalRulesProvider, (_, _) {});
         final notifier = container.read(appProxyProvider.notifier);
         final setProxyFuture = notifier.setAppMode(
           executablePath: r'C:\Apps\Demo\demo.exe',

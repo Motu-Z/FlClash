@@ -83,15 +83,12 @@ void main() {
           ),
         );
 
-        expect(
-          candidates.map((c) => c.action).toList(),
-          const [
-            RuleAction.DOMAIN,
-            RuleAction.DOMAIN_SUFFIX,
-            RuleAction.IP_CIDR,
-            RuleAction.PROCESS_PATH,
-          ],
-        );
+        expect(candidates.map((c) => c.action).toList(), const [
+          RuleAction.DOMAIN,
+          RuleAction.DOMAIN_SUFFIX,
+          RuleAction.IP_CIDR,
+          RuleAction.PROCESS_PATH,
+        ]);
         expect(candidates[0].content, 'gemini.google.com');
         expect(candidates[0].isProcessWide, isFalse);
         expect(candidates[1].content, 'google.com');
@@ -326,9 +323,9 @@ void main() {
             wrapInProviderScope: true,
             overrides: [
               currentProfileProvider.overrideWith((ref) => profile),
-              profileRulesProvider(1).overrideWith(
-                () => _FakeProfileRules(const [matchedRule]),
-              ),
+              profileRulesProvider(
+                1,
+              ).overrideWith(() => _FakeProfileRules(const [matchedRule])),
               globalRulesProvider.overrideWith(
                 () => _FakeGlobalRules(const <Rule>[]),
               ),
@@ -337,7 +334,7 @@ void main() {
             child: TrackerInfoHeader(trackerInfo: tracker),
           ),
         );
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         final menuButton = find.byType(DetailMenuButton);
         expect(menuButton, findsOneWidget);

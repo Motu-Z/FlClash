@@ -53,9 +53,12 @@ void showTrackerInfoDetail(
       child: DetailSheet(
         title: title,
         menu: Consumer(
-          builder: (context, ref, _) => DetailMenuButton(
-            items: () => trackerDetailMenuItems(context, ref, current),
-          ),
+          builder: (context, ref, _) {
+            watchConnectionRuleSources(ref);
+            return DetailMenuButton(
+              items: () => trackerDetailMenuItems(context, ref, current),
+            );
+          },
         ),
         child: TrackerClock(
           child: Consumer(
@@ -189,6 +192,9 @@ class TrackerInfoHeader extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (showsMenu) {
+      watchConnectionRuleSources(ref);
+    }
     final appLocalizations = context.appLocalizations;
     final close = TrackerMenuScope.of(context)?.close;
     return DetailHeader(

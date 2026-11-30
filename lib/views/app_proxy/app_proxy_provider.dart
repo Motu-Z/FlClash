@@ -91,6 +91,7 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
     _manualLoaded = false;
     _verifyGeneration = 0;
     _inFlightRefresh = null;
+    ref.listen(appProxyActiveRulesProvider, (_, _) {});
     unawaited(loadPersistedApps());
     return const AppProxyState();
   }
