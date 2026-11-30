@@ -563,7 +563,7 @@ non-macOS host, so a test mounting it needs `TestApp` for `AppLocalizations` and
 
 Auto-dispose providers need a container-level hold before a test reads them back. `proxyGroupProvider`, `ruleProvider`,
 `itemsProvider` and friends mix in `AutoDisposeNotifierMixin`, so a `container.read` that no widget is currently watching
-rebuilds the provider from its override and silently discards whatever the code under test wrote. Add
+rebuild the provider from its override and silently discards whatever the code under test wrote. Add
 `container.listen(theProvider, (_, _) {})` in the harness, as `test/providers/action_test.dart` does for `scriptsProvider`.
 
 A field that constructs its own `ValueNotifier`, `TextEditingController`, `ScrollController`, `FocusNode`, `TabController`,
@@ -768,3 +768,51 @@ Labels for enum values go through the exhaustive switches in `lib/common/l10n_la
 `routeMode_config` in the UI rather than throwing.
 `test/lint/dynamic_message_key_test.dart` fails on any `Intl.message(` in `lib` outside the generated code, and checks
 that every locale carries the same keys and has a display name.
+
+## Change and CI Quality Workflow
+
+Follow this workflow for every change so format, analyzer, test, and desktop build checks stay green without repeated fixup commits.
+
+### Before Editing
+
+1. Confirm the active branch, `HEAD` commit, and clean/dirty working tree state.
+2. Read the target implementation, data models, provider/call chains, and existing tests before designing changes.
+3. Define the exact goal, affected modules, and behaviors that must remain unchanged.
+4. Formulate a minimal, single-purpose edit plan; avoid mixing unrelated refactors into one commit.
+
+### During Editing
+
+1. Address one logical concern at a time within a minimal diff.
+2. Add or update tests alongside (or before) implementation changes; never delete tests, relax assertions, skip checks, or swallow exceptions to fake a pass.
+3. Reuse existing models, `RuleForm`, database providers, and helpers instead of duplicating logic.
+4. Run targeted tests immediately after each independent change.
+
+### Before Committing
+
+Run the exact gates enforced by `.github/workflows/build.yaml` (and platform builds when native/UI platform code is touched):
+
+```bash
+dart format --output=none --set-exit-if-changed lib test tool plugins
+flutter analyze --no-fatal-infos
+bash tool/check_plugins.sh
+bash tool/strip_check.sh
+dart run tool/test.dart -- --reporter expanded --coverage
+dart run tool/check_coverage.dart coverage/lcov.info 75
+```
+
+If any toolchain (e.g., Flutter, Go, Cargo, or desktop target SDK) is unavailable in the current environment, explicitly report which commands were skipped and why. Before committing, inspect the full `git diff` and `git status` for unintended edits, regressions, or uncovered failure paths.
+
+### After Pushing
+
+1. Inspect the latest GitHub Actions run for the pushed commit SHA (never rely on an older commit's green run).
+2. Read the full logs of any failing job and diagnose the root cause before editing.
+3. After fixing a failure, re-run the full pre-commit quality gates rather than only the single failed test.
+
+### Regression Record (For CI Failure Handoffs)
+
+When resolving a CI failure, record these items in the handoff summary to prevent repeat regressions:
+
+- Failed commit SHA and failing CI job(s)
+- Exact error message and verified root cause
+- Modified files and post-fix test results
+- Confirmation of whether any new issues were introduced
