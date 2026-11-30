@@ -78,12 +78,12 @@ TrackerInfo _buildTracker({
   String rule = '',
   String rulePayload = '',
   int? ruleIndex,
-  DateTime? stop,
+  DateTime? closedAt,
 }) {
   return TrackerInfo(
     id: 'conn-1',
     start: DateTime(2026, 11, 30),
-    stop: stop,
+    closedAt: closedAt,
     metadata: Metadata(
       network: 'tcp',
       host: host,
@@ -163,7 +163,7 @@ void main() {
           RuleAction.PROCESS_PATH,
           r' C:\Apps\Edge\msedge.exe ',
         ),
-        normalizeWindowsExecutablePath(r'C:\Apps\Edge\msedge.exe'),
+        r'c:\apps\edge\msedge.exe',
       );
       expect(
         normalizeRuleMatchContent(RuleAction.DOMAIN, ' Api.Bing.COM '),
@@ -522,14 +522,28 @@ void main() {
               viewSizeProvider.overrideWithBuild(
                 (_, _) => const Size(1200, 800),
               ),
+              currentProfileProvider.overrideWith(
+                (ref) => const Profile(
+                  id: 1,
+                  type: ProfileType.url,
+                  autoUpdateDuration: Duration.zero,
+                ),
+              ),
+              profileRulesProvider(
+                1,
+              ).overrideWith(() => _FakeProfileRules(const <Rule>[])),
               globalRulesProvider.overrideWith(() => fakeGlobal),
             ],
             child: Consumer(
-              builder: (context, ref, _) => FilledButton(
-                onPressed: () =>
-                    openConnectionRuleFlow(context, ref, _buildTracker()),
-                child: const Text('open'),
-              ),
+              builder: (context, ref, _) {
+                ref.watch(profileRulesProvider(1));
+                ref.watch(globalRulesProvider);
+                return FilledButton(
+                  onPressed: () =>
+                      openConnectionRuleFlow(context, ref, _buildTracker()),
+                  child: const Text('open'),
+                );
+              },
             ),
           ),
         );
@@ -596,7 +610,7 @@ void main() {
 
         expect(find.text('Create Rule from Connection'), findsOneWidget);
         final l10n = currentAppLocalizations;
-        await tester.tap(find.widgetWithText(TextButton, l10n.save));
+        await tester.tap(find.byTooltip(l10n.save));
         await tester.pumpAndSettle();
 
         expect(find.byType(RuleForm), findsOneWidget);
@@ -748,7 +762,7 @@ void main() {
                     _buildTracker(
                       host: 'bing.com',
                       processPath: r'C:\Apps\Edge\msedge.exe',
-                      stop: DateTime(2026, 11, 30, 0, 1),
+                      closedAt: DateTime(2026, 11, 30, 0, 1),
                     ),
                   ),
                   child: const Text('open'),
@@ -773,7 +787,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final l10n = currentAppLocalizations;
-        await tester.tap(find.widgetWithText(TextButton, l10n.save));
+        await tester.tap(find.byTooltip(l10n.save));
         await tester.pumpAndSettle();
 
         expect(find.byType(RuleForm), findsOneWidget);
