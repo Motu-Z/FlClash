@@ -1,12 +1,15 @@
 import 'dart:async';
 
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/connection/tracker_rule_helper.dart';
 import 'package:fl_clash/features/connection/tracker_selection.dart';
+import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/host_scaffold.dart';
@@ -16,6 +19,7 @@ class _FakeGlobalRules extends GlobalRules {
   _FakeGlobalRules(this.initial);
 
   final List<Rule> initial;
+  final List<Rule> saved = <Rule>[];
 
   @override
   Stream<List<Rule>> build() => Stream.value(initial);
@@ -24,12 +28,19 @@ class _FakeGlobalRules extends GlobalRules {
   void optimistic(List<Rule> next, FutureOr<void> Function() action) {
     value = next;
   }
+
+  @override
+  void put(Rule rule) {
+    saved.add(rule);
+    super.put(rule);
+  }
 }
 
 class _FakeProfileRules extends ProfileRules {
   _FakeProfileRules(this.initial);
 
   final List<Rule> initial;
+  final List<Rule> saved = <Rule>[];
 
   @override
   Stream<List<Rule>> build(int profileId) => Stream.value(initial);
@@ -37,6 +48,24 @@ class _FakeProfileRules extends ProfileRules {
   @override
   void optimistic(List<Rule> next, FutureOr<void> Function() action) {
     value = next;
+  }
+
+  @override
+  void put(Rule rule) {
+    saved.add(rule);
+    super.put(rule);
+  }
+}
+
+class _FakeSetupAction extends SetupAction {
+  int debounceCount = 0;
+
+  @override
+  void build() {}
+
+  @override
+  void applyProfileDebounce({bool silence = false, bool force = false}) {
+    debounceCount++;
   }
 }
 
@@ -49,10 +78,12 @@ TrackerInfo _buildTracker({
   String rule = '',
   String rulePayload = '',
   int? ruleIndex,
+  DateTime? stop,
 }) {
   return TrackerInfo(
     id: 'conn-1',
     start: DateTime(2026, 11, 30),
+    stop: stop,
     metadata: Metadata(
       network: 'tcp',
       host: host,
@@ -96,6 +127,11 @@ void main() {
         expect(candidates[2].noResolve, isTrue);
         expect(candidates[3].content, r'C:\Program Files\Chrome\chrome.exe');
         expect(candidates[3].isProcessWide, isTrue);
+
+        final prefilled = candidates[2].toPrefilledRule();
+        expect(prefilled.ruleAction, RuleAction.IP_CIDR);
+        expect(prefilled.content, '142.250.190.46/32');
+        expect(prefilled.noResolve, isTrue);
       },
     );
 
@@ -115,6 +151,28 @@ void main() {
         const Metadata(destinationIP: 'not-an-ip', processPath: 'bad,path.exe'),
       );
       expect(candidates, isEmpty);
+    });
+
+    test('extracts domain suffix and normalizes rule match content', () {
+      expect(extractDomainSuffix(' LOCALHOST '), 'localhost');
+      expect(extractDomainSuffix('Example.COM'), 'example.com');
+      expect(extractDomainSuffix('a.b.google.com'), 'google.com');
+
+      expect(
+        normalizeRuleMatchContent(
+          RuleAction.PROCESS_PATH,
+          r' C:\Apps\Edge\msedge.exe ',
+        ),
+        normalizeWindowsExecutablePath(r'C:\Apps\Edge\msedge.exe'),
+      );
+      expect(
+        normalizeRuleMatchContent(RuleAction.DOMAIN, ' Api.Bing.COM '),
+        'api.bing.com',
+      );
+      expect(
+        normalizeRuleMatchContent(RuleAction.IP_CIDR, ' 1.1.1.0/24 '),
+        '1.1.1.0/24',
+      );
     });
   });
 
@@ -148,6 +206,46 @@ void main() {
       },
     );
 
+    test('matches supported rule types across profile and global scopes', () {
+      const cases = <(String, RuleAction, String)>[
+        ('DomainKeyword', RuleAction.DOMAIN_KEYWORD, 'gemini'),
+        ('DomainRegex', RuleAction.DOMAIN_REGEX, r'^www\.bing\.com$'),
+        ('IPCIDR', RuleAction.IP_CIDR, '142.250.190.0/24'),
+        ('IPCIDR6', RuleAction.IP_CIDR6, '2001:4860::/32'),
+        ('ProcessPath', RuleAction.PROCESS_PATH, r'c:/apps/edge/msedge.exe'),
+        ('ProcessName', RuleAction.PROCESS_NAME, 'msedge.exe'),
+      ];
+
+      for (final (rawName, action, payload) in cases) {
+        final rule = Rule(
+          id: 7000 + action.index,
+          ruleAction: action,
+          content: action == RuleAction.PROCESS_PATH
+              ? r'C:\Apps\Edge\msedge.exe'
+              : payload,
+          ruleTarget: 'NodeGroup',
+        );
+        final matched = findMatchedLocalRule(
+          trackerInfo: _buildTracker(rule: rawName, rulePayload: payload),
+          profileRules: const [],
+          globalRules: [rule],
+          supportsGlobalRules: true,
+        );
+        expect(matched?.scope, ConnectionRuleScope.global);
+        expect(matched?.rule.id, rule.id);
+      }
+
+      final emptyPayload = findMatchedLocalRule(
+        trackerInfo: _buildTracker(rule: 'Domain', rulePayload: '   '),
+        profileRules: const [
+          Rule(id: 1, ruleAction: RuleAction.DOMAIN, content: ''),
+        ],
+        globalRules: const [],
+        supportsGlobalRules: true,
+      );
+      expect(emptyPayload, isNull);
+    });
+
     test(
       'returns null for subscription rules, RULE-SET, or MATCH even when ruleIndex is present',
       () {
@@ -180,6 +278,7 @@ void main() {
           autoUpdateDuration: Duration.zero,
         );
 
+        expect(availableRuleScopes(null), const [ConnectionRuleScope.global]);
         expect(availableRuleScopes(customProfile), const [
           ConnectionRuleScope.profile,
         ]);
@@ -238,6 +337,24 @@ void main() {
         isZh: false,
       );
       expect(duplicate.isExactDuplicate, isTrue);
+      expect(duplicate.hasConflict, isTrue);
+
+      final editedSelf = evaluateRuleConflicts(
+        candidate: const Rule(
+          id: 10,
+          ruleAction: RuleAction.DOMAIN,
+          content: 'gemini.google.com',
+          ruleTarget: 'DIRECT',
+        ),
+        targetScope: ConnectionRuleScope.profile,
+        profileRules: const [existing],
+        globalRules: const [],
+        supportsGlobalRules: true,
+        metadata: metadata,
+        isZh: false,
+        editingRuleId: 10,
+      );
+      expect(editedSelf.hasConflict, isFalse);
 
       final differentTarget = evaluateRuleConflicts(
         candidate: const Rule(
@@ -255,6 +372,7 @@ void main() {
       );
       expect(differentTarget.isExactDuplicate, isFalse);
       expect(differentTarget.sameConditionRule?.id, 10);
+      expect(differentTarget.hasConflict, isTrue);
     });
 
     test(
@@ -285,15 +403,60 @@ void main() {
           globalRules: const [processRule],
           supportsGlobalRules: true,
           metadata: metadata,
-          isZh: false,
+          isZh: true,
         );
 
         expect(report.warnings.length, 2);
+        expect(report.hasConflict, isTrue);
+      },
+    );
+
+    test(
+      'warns when profile rule overrides global rule or candidate is PROCESS-PATH',
+      () {
+        const globalRule = Rule(
+          id: 30,
+          ruleAction: RuleAction.DOMAIN,
+          content: 'gemini.google.com',
+          ruleTarget: 'DIRECT',
+        );
+
+        final overrideWarning = evaluateRuleConflicts(
+          candidate: const Rule(
+            id: 31,
+            ruleAction: RuleAction.DOMAIN,
+            content: 'gemini.google.com',
+            ruleTarget: 'NodeGroup',
+          ),
+          targetScope: ConnectionRuleScope.profile,
+          profileRules: const [],
+          globalRules: const [globalRule],
+          supportsGlobalRules: true,
+          metadata: metadata,
+          isZh: false,
+        );
+        expect(overrideWarning.warnings.length, 1);
+
+        final processWarning = evaluateRuleConflicts(
+          candidate: const Rule(
+            id: 32,
+            ruleAction: RuleAction.PROCESS_PATH,
+            content: r'C:\Apps\Edge\msedge.exe',
+            ruleTarget: 'DIRECT',
+          ),
+          targetScope: ConnectionRuleScope.profile,
+          profileRules: const [],
+          globalRules: const [globalRule],
+          supportsGlobalRules: false,
+          metadata: metadata,
+          isZh: true,
+        );
+        expect(processWarning.warnings.length, 1);
       },
     );
   });
 
-  group('TrackerInfoHeader detail menu rule entry', () {
+  group('TrackerInfoHeader detail menu and openConnectionRuleFlow', () {
     testWidgets(
       'shows rule creation entry in connection detail menu and edit entry when local rule matched',
       (tester) async {
@@ -343,6 +506,290 @@ void main() {
 
         expect(find.text('Edit matched rule'), findsOneWidget);
         expect(find.text('Create rule from connection'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'shows warning banner and returns early when metadata has no candidates',
+      (tester) async {
+        final fakeGlobal = _FakeGlobalRules(const <Rule>[]);
+        await tester.pumpWidget(
+          TestApp(
+            wrapInProviderScope: true,
+            overrides: [
+              viewSizeProvider.overrideWithBuild(
+                (_, _) => const Size(1200, 800),
+              ),
+              globalRulesProvider.overrideWith(() => fakeGlobal),
+            ],
+            child: Consumer(
+              builder: (context, ref, _) => FilledButton(
+                onPressed: () => openConnectionRuleFlow(
+                  context,
+                  ref,
+                  _buildTracker(),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(RuleForm), findsNothing);
+        expect(fakeGlobal.saved, isEmpty);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'creates custom profile rule via setup sheet, saves, triggers reload, and closes active connection',
+      (tester) async {
+        const customProfile = Profile(
+          id: 42,
+          type: ProfileType.custom,
+          autoUpdateDuration: Duration.zero,
+        );
+        final fakeProfile = _FakeProfileRules(const <Rule>[]);
+        final fakeSetup = _FakeSetupAction();
+        var closedCount = 0;
+
+        await tester.pumpWidget(
+          TestApp(
+            wrapInProviderScope: true,
+            overrides: [
+              viewSizeProvider.overrideWithBuild(
+                (_, _) => const Size(1200, 800),
+              ),
+              currentProfileProvider.overrideWith((ref) => customProfile),
+              profileRulesProvider(42).overrideWith(() => fakeProfile),
+              setupActionProvider.overrideWith(() => fakeSetup),
+            ],
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(profileRulesProvider(42));
+                ref.watch(setupActionProvider);
+                return FilledButton(
+                  onPressed: () => openConnectionRuleFlow(
+                    context,
+                    ref,
+                    _buildTracker(
+                      host: 'api.example.com',
+                      destinationIP: '1.2.3.4',
+                      processPath: r'C:\Apps\Demo\demo.exe',
+                    ),
+                    onCloseConnection: () => closedCount++,
+                  ),
+                  child: const Text('create'),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('create'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Create Rule from Connection'), findsOneWidget);
+        final l10n = currentAppLocalizations;
+        await tester.tap(find.widgetWithText(TextButton, l10n.save));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(RuleForm), findsOneWidget);
+        await tester.tap(find.widgetWithText(TextButton, l10n.save));
+        await tester.pumpAndSettle();
+
+        expect(fakeProfile.saved.length, 1);
+        expect(fakeProfile.saved.single.ruleAction, RuleAction.DOMAIN);
+        expect(fakeProfile.saved.single.content, 'api.example.com');
+        expect(fakeSetup.debounceCount, 1);
+
+        expect(find.text('Apply to Active Connection?'), findsOneWidget);
+        await tester.tap(find.text('Close Connection'));
+        await tester.pumpAndSettle();
+        expect(closedCount, 1);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'handles exact duplicate, overwrite confirmation, and precedence warning in global scope',
+      (tester) async {
+        const profile = Profile(
+          id: 7,
+          type: ProfileType.url,
+          autoUpdateDuration: Duration.zero,
+        );
+        const existingGlobal = Rule(
+          id: 501,
+          ruleAction: RuleAction.DOMAIN,
+          content: 'gemini.google.com',
+          ruleTarget: 'DIRECT',
+          order: 'a0',
+        );
+        const profileRule = Rule(
+          id: 502,
+          ruleAction: RuleAction.DOMAIN,
+          content: 'gemini.google.com',
+          ruleTarget: 'REJECT',
+        );
+        final fakeProfile = _FakeProfileRules(const [profileRule]);
+        final fakeGlobal = _FakeGlobalRules(const [existingGlobal]);
+
+        await tester.pumpWidget(
+          TestApp(
+            wrapInProviderScope: true,
+            overrides: [
+              viewSizeProvider.overrideWithBuild(
+                (_, _) => const Size(1200, 800),
+              ),
+              currentProfileProvider.overrideWith((ref) => profile),
+              profileRulesProvider(7).overrideWith(() => fakeProfile),
+              globalRulesProvider.overrideWith(() => fakeGlobal),
+            ],
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(profileRulesProvider(7));
+                ref.watch(globalRulesProvider);
+                return FilledButton(
+                  onPressed: () => openConnectionRuleFlow(
+                    context,
+                    ref,
+                    _buildTracker(
+                      host: 'gemini.google.com',
+                      processPath: r'C:\Apps\Edge\msedge.exe',
+                    ),
+                    matchedLocalRule: const MatchedLocalRule(
+                      rule: Rule(
+                        id: 999,
+                        ruleAction: RuleAction.DOMAIN,
+                        content: 'gemini.google.com',
+                        ruleTarget: 'DIRECT',
+                      ),
+                      scope: ConnectionRuleScope.global,
+                    ),
+                  ),
+                  child: const Text('edit'),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('edit'));
+        await tester.pumpAndSettle();
+        final l10n = currentAppLocalizations;
+        await tester.tap(find.widgetWithText(TextButton, l10n.save));
+        await tester.pumpAndSettle();
+        expect(fakeGlobal.saved, isEmpty);
+
+        await tester.tap(find.text('edit'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.splitStrategy));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('REJECT').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(TextButton, l10n.save));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Matching Condition Exists'), findsOneWidget);
+        await tester.tap(find.text('Overwrite'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Rule Precedence Warning'), findsOneWidget);
+        await tester.tap(find.text('Save Anyway'));
+        await tester.pumpAndSettle();
+
+        expect(fakeGlobal.saved.length, 1);
+        expect(fakeGlobal.saved.single.id, 501);
+        expect(fakeGlobal.saved.single.order, 'a0');
+        expect(fakeGlobal.saved.single.ruleTarget, 'REJECT');
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'supports selecting PROCESS-PATH candidate and global scope in setup sheet',
+      (tester) async {
+        const profile = Profile(
+          id: 8,
+          type: ProfileType.url,
+          autoUpdateDuration: Duration.zero,
+        );
+        final fakeProfile = _FakeProfileRules(const <Rule>[]);
+        final fakeGlobal = _FakeGlobalRules(const <Rule>[]);
+
+        await tester.pumpWidget(
+          TestApp(
+            wrapInProviderScope: true,
+            overrides: [
+              viewSizeProvider.overrideWithBuild(
+                (_, _) => const Size(1200, 800),
+              ),
+              currentProfileProvider.overrideWith((ref) => profile),
+              profileRulesProvider(8).overrideWith(() => fakeProfile),
+              globalRulesProvider.overrideWith(() => fakeGlobal),
+            ],
+            child: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(profileRulesProvider(8));
+                ref.watch(globalRulesProvider);
+                return FilledButton(
+                  onPressed: () => openConnectionRuleFlow(
+                    context,
+                    ref,
+                    _buildTracker(
+                      host: 'bing.com',
+                      processPath: r'C:\Apps\Edge\msedge.exe',
+                      stop: DateTime(2026, 11, 30, 0, 1),
+                    ),
+                  ),
+                  child: const Text('open'),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Rule Type'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('PROCESS-PATH (entire process)'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Rule Scope'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Global rules'));
+        await tester.pumpAndSettle();
+
+        final l10n = currentAppLocalizations;
+        await tester.tap(find.widgetWithText(TextButton, l10n.save));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(RuleForm), findsOneWidget);
+        await tester.tap(find.widgetWithText(TextButton, l10n.save));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Rule Precedence Warning'), findsOneWidget);
+        await tester.tap(find.text('Save Anyway'));
+        await tester.pumpAndSettle();
+
+        expect(fakeGlobal.saved.length, 1);
+        expect(fakeGlobal.saved.single.ruleAction, RuleAction.PROCESS_PATH);
+        expect(fakeGlobal.saved.single.content, r'C:\Apps\Edge\msedge.exe');
 
         await tester.pumpWidget(const SizedBox.shrink());
       },
