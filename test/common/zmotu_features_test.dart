@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fl_clash/common/app_update.dart';
 import 'package:fl_clash/common/common.dart';
@@ -6,22 +7,39 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_models.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_provider.dart';
 import 'package:fl_clash/views/config/network.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_api/rust_api.dart' show RunningProcessInfo;
 import 'package:yaml/yaml.dart';
 
+import '../helpers/app_paths.dart';
 import '../helpers/preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('AppProxy auto-refresh concurrency and error retention', () {
+    const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+    late Directory tempDir;
+
     setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('zmotu_features_test_');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathChannel, (_) async => tempDir.path);
+      await useAppPaths(tempDir);
       await mockPreferences({});
       AppProxyNotifier.readManualPaths = preferences.getWindowsAppProxyPaths;
       AppProxyNotifier.writeManualPaths = preferences.saveWindowsAppProxyPaths;
       AppProxyNotifier.checkPathExists = (_) async => true;
+    });
+
+    tearDown(() async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathChannel, null);
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
     });
 
     test(
@@ -139,6 +157,12 @@ void main() {
       expect(
         zmotuVersionLabel(installedVersionLabel('0.10.0+2027010101')),
         'v0.10.0-ZMotu.$zmotuRevision',
+      );
+      expect(
+        zmotuVersionLabel(
+          installedVersionLabel('1.2.0', builtTag: 'v1.2.0-pre.3+1'),
+        ),
+        'v1.2.0-pre.3-ZMotu.$zmotuRevision',
       );
     });
   });

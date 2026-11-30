@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
@@ -8,11 +9,13 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_models.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_provider.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_rules.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 import 'package:rust_api/rust_api.dart' show RunningProcessInfo;
 
+import '../helpers/app_paths.dart';
 import '../helpers/preferences.dart';
 
 void main() {
@@ -239,12 +242,27 @@ void main() {
   });
 
   group('AppProxy manual path persistence across restarts', () {
+    const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+    late Directory tempDir;
+
     setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('app_proxy_test_');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathChannel, (_) async => tempDir.path);
+      await useAppPaths(tempDir);
       await mockPreferences({});
       AppProxyNotifier.processFetcher = () async => const [];
       AppProxyNotifier.readManualPaths = preferences.getWindowsAppProxyPaths;
       AppProxyNotifier.writeManualPaths = preferences.saveWindowsAppProxyPaths;
       AppProxyNotifier.checkPathExists = (_) async => false;
+    });
+
+    tearDown(() async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathChannel, null);
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
     });
 
     test(

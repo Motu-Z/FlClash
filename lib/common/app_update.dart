@@ -80,8 +80,10 @@ String installedVersionLabel(
   String builtTag = _builtReleaseTag,
 }) => ReleaseVersion.tryParse(builtTag)?.toString() ?? 'v$packageVersion';
 
-String zmotuVersionLabel(String baseVersionLabel) =>
-    '$baseVersionLabel-ZMotu.$zmotuRevision';
+String zmotuVersionLabel(String baseVersionLabel) {
+  final base = baseVersionLabel.split('+').first;
+  return '$base-ZMotu.$zmotuRevision';
+}
 
 /// The installed version as the update card sets it beside a tag without its
 /// leading `v`.

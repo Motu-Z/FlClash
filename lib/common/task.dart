@@ -182,13 +182,15 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
     if (providers is! Map) {
       return;
     }
-    for (final name in providers.keys) {
-      final provider = providers[name];
+    final writableProviders = Map<dynamic, dynamic>.from(providers);
+    for (final name in writableProviders.keys) {
+      final provider = writableProviders[name];
       if (provider is! Map || provider['type'] == 'inline') {
         continue;
       }
+      final writableProvider = Map<dynamic, dynamic>.from(provider);
       // Two providers may share a URL and differ only by header.
-      final url = provider['url'];
+      final url = writableProvider['url'];
       final hasUrl = url is String && url.isNotEmpty;
       final path = getProvidersFilePathInner(
         type,
@@ -200,8 +202,10 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
           newPath: path,
         );
       }
-      provider['path'] = path;
+      writableProvider['path'] = path;
+      writableProviders[name] = writableProvider;
     }
+    rawConfig[section] = writableProviders;
   }
 
   rawConfig['external-controller'] =
@@ -288,16 +292,16 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
   }
   final mitm = mergeMitmModules(realPatchConfig.mitm.hostname, [
     for (final module in data.mitmModules)
-      parseMitmModule(
-        module.content,
-        values: module.arguments,
+      MitmModuleSource(
+        content: module.content,
+        arguments: module.arguments,
         resources: module.resources,
       ),
   ]);
   rawConfig['mitm'] = realPatchConfig.mitm.coreJson(mitm.mitm);
-  if (rawConfig['profile'] == null) {
-    rawConfig['profile'] = {};
-  }
+  rawConfig['profile'] = rawConfig['profile'] is Map
+      ? Map<dynamic, dynamic>.from(rawConfig['profile'] as Map)
+      : <dynamic, dynamic>{};
   void injectUnconfinedProviders(
     String section,
     Map<String, dynamic> injected,
@@ -334,9 +338,9 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
   rawConfig['profile']['store-selected'] = false;
   rawConfig['geox-url'] = realPatchConfig.geoXUrl.raw;
   rawConfig['global-ua'] = realPatchConfig.globalUa ?? defaultUA;
-  if (rawConfig['hosts'] == null) {
-    rawConfig['hosts'] = {};
-  }
+  rawConfig['hosts'] = rawConfig['hosts'] is Map
+      ? Map<dynamic, dynamic>.from(rawConfig['hosts'] as Map)
+      : <dynamic, dynamic>{};
   for (final host in realPatchConfig.hosts.entries) {
     rawConfig['hosts'][host.key] = host.value.splitByMultipleSeparators;
   }
