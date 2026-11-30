@@ -20,12 +20,12 @@ typedef PathExistsChecker = Future<bool> Function(String path);
 
 class AppProxyState {
   const AppProxyState({
-    this.runningProcesses =
-        const AsyncValue<List<RunningProcessInfo>>.loading(),
+    this.runningProcesses = const AsyncValue<List<RunningProcessInfo>>.loading(),
     this.manualPaths = const <String>[],
     this.missingPaths = const <String>{},
     this.searchQuery = '',
     this.filter = AppProxyFilter.all,
+    this.lastRefreshFailed = false,
   });
 
   final AsyncValue<List<RunningProcessInfo>> runningProcesses;
@@ -33,6 +33,7 @@ class AppProxyState {
   final Set<String> missingPaths;
   final String searchQuery;
   final AppProxyFilter filter;
+  final bool lastRefreshFailed;
 
   AppProxyState copyWith({
     AsyncValue<List<RunningProcessInfo>>? runningProcesses,
@@ -40,6 +41,7 @@ class AppProxyState {
     Set<String>? missingPaths,
     String? searchQuery,
     AppProxyFilter? filter,
+    bool? lastRefreshFailed,
   }) {
     return AppProxyState(
       runningProcesses: runningProcesses ?? this.runningProcesses,
@@ -47,6 +49,7 @@ class AppProxyState {
       missingPaths: missingPaths ?? this.missingPaths,
       searchQuery: searchQuery ?? this.searchQuery,
       filter: filter ?? this.filter,
+      lastRefreshFailed: lastRefreshFailed ?? this.lastRefreshFailed,
     );
   }
 }
@@ -69,12 +72,14 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
   Future<void> _manualQueue = Future<void>.value();
   bool _manualLoaded = false;
   int _verifyGeneration = 0;
+  Future<void>? _inFlightRefresh;
 
   @override
   AppProxyState build() {
     _manualQueue = Future<void>.value();
     _manualLoaded = false;
     _verifyGeneration = 0;
+    _inFlightRefresh = null;
     unawaited(loadPersistedApps());
     return const AppProxyState();
   }
@@ -112,10 +117,28 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
     });
   }
 
-  Future<void> refreshProcesses() async {
-    state = state.copyWith(
-      runningProcesses: const AsyncValue<List<RunningProcessInfo>>.loading(),
-    );
+  Future<void> refreshProcesses({bool background = false}) {
+    final inFlight = _inFlightRefresh;
+    if (inFlight != null) {
+      return background ? Future<void>.value() : inFlight;
+    }
+    final future = _runRefresh(background: background);
+    _inFlightRefresh = future;
+    future.whenComplete(() {
+      if (identical(_inFlightRefresh, future)) {
+        _inFlightRefresh = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _runRefresh({required bool background}) async {
+    if (!background && !state.runningProcesses.hasValue) {
+      state = state.copyWith(
+        runningProcesses: const AsyncValue<List<RunningProcessInfo>>.loading(),
+        lastRefreshFailed: false,
+      );
+    }
     try {
       final list = await processFetcher();
       if (!ref.mounted) {
@@ -123,18 +146,24 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
       }
       state = state.copyWith(
         runningProcesses: AsyncValue<List<RunningProcessInfo>>.data(list),
+        lastRefreshFailed: false,
       );
       await verifyOfflinePaths();
     } catch (error, stackTrace) {
       if (!ref.mounted) {
         return;
       }
-      state = state.copyWith(
-        runningProcesses: AsyncValue<List<RunningProcessInfo>>.error(
-          error,
-          stackTrace,
-        ),
-      );
+      if (state.runningProcesses.hasValue) {
+        state = state.copyWith(lastRefreshFailed: true);
+      } else {
+        state = state.copyWith(
+          runningProcesses: AsyncValue<List<RunningProcessInfo>>.error(
+            error,
+            stackTrace,
+          ),
+          lastRefreshFailed: true,
+        );
+      }
     }
   }
 

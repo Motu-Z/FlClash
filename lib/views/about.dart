@@ -221,9 +221,16 @@ class _AboutHero extends StatelessWidget {
             alignment: WrapAlignment.center,
             children: [
               _Pill(
-                label: installedVersionLabel(globalState.packageInfo.version),
+                label: zmotuVersionLabel(
+                  installedVersionLabel(globalState.packageInfo.version),
+                ),
                 color: colorScheme.primary,
                 foregroundColor: colorScheme.onPrimary,
+              ),
+              _Pill(
+                label: zmotuEditionLabel,
+                color: context.raisedSurfaceLevel.colorOf(colorScheme),
+                foregroundColor: colorScheme.onSurface,
               ),
               _Pill(
                 label: 'GPL-3.0',

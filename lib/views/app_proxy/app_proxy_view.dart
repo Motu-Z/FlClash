@@ -21,7 +21,57 @@ class AppProxyView extends ConsumerStatefulWidget {
 }
 
 class _AppProxyViewState extends ConsumerState<AppProxyView>
-    with RouteSettledMixin<AppProxyView> {
+    with RouteSettledMixin<AppProxyView>, WidgetsBindingObserver {
+  static const _autoRefreshInterval = Duration(seconds: 5);
+  Timer? _refreshTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    _stopAutoRefresh();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (_isCurrentRoute) {
+        unawaited(
+          ref.read(appProxyProvider.notifier).refreshProcesses(background: true),
+        );
+        _startAutoRefresh();
+      }
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _stopAutoRefresh();
+    }
+  }
+
+  bool get _isCurrentRoute => ModalRoute.of(context)?.isCurrent ?? true;
+
+  void _startAutoRefresh() {
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer.periodic(_autoRefreshInterval, (_) {
+      if (!mounted || !_isCurrentRoute) {
+        return;
+      }
+      unawaited(
+        ref.read(appProxyProvider.notifier).refreshProcesses(background: true),
+      );
+    });
+  }
+
+  void _stopAutoRefresh() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+  }
+
   @override
   void didSettleRoute() {
     unawaited(_loadOnArrival());
@@ -30,6 +80,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
   Future<void> _loadOnArrival() async {
     await whenNothingAnimates(besides: 1);
     if (mounted) {
+      _startAutoRefresh();
       await ref.read(appProxyProvider.notifier).refreshProcesses();
     }
   }
@@ -147,7 +198,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                     isZh: isZh,
                     onEnableTun: _handleEnableTun,
                   ),
-                  if (state.runningProcesses.hasError)
+                  if (state.runningProcesses.hasError || state.lastRefreshFailed)
                     _ProcessErrorBanner(
                       isZh: isZh,
                       onRetry: () => ref

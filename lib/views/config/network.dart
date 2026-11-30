@@ -211,6 +211,59 @@ class InterfaceNameItem extends ConsumerWidget {
   }
 }
 
+const maxWindowsTunDeviceNameLength = 127;
+
+final _invalidWindowsAdapterChars = RegExp(r'[\\/:*?"<>|\x00-\x1f]');
+
+String? validateWindowsTunDeviceName(String? value, {required bool isZh}) {
+  final trimmed = value?.trim() ?? '';
+  if (trimmed.isEmpty) {
+    return isZh ? '虚拟网卡名称不能为空' : 'Adapter name cannot be empty';
+  }
+  if (trimmed.length > maxWindowsTunDeviceNameLength) {
+    return isZh
+        ? '虚拟网卡名称不能超过 $maxWindowsTunDeviceNameLength 个字符'
+        : 'Adapter name must be at most $maxWindowsTunDeviceNameLength characters';
+  }
+  if (_invalidWindowsAdapterChars.hasMatch(trimmed)) {
+    return isZh
+        ? r'不能包含 \ / : * ? " < > | 或控制字符'
+        : r'Cannot contain \ / : * ? " < > | or control characters';
+  }
+  return null;
+}
+
+class TunDeviceItem extends ConsumerWidget {
+  const TunDeviceItem({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    return ConfigTextItem(
+      title: (_) => isZh ? '虚拟网卡名称' : 'Virtual Adapter Name',
+      maxLength: maxWindowsTunDeviceNameLength,
+      normalize: (value) => value.trim(),
+      validator: (value, _) =>
+          validateWindowsTunDeviceName(value, isZh: isZh),
+      selector: patchClashConfigProvider.select((state) => state.tun.device),
+      onChanged: (ref, value) {
+        final tunEnabled = ref.read(patchClashConfigProvider).tun.enable;
+        _tunWriter(
+          (state, next) => state.copyWith.tun(device: next),
+        )(ref, value);
+        if (tunEnabled) {
+          dialogs.showBanner(
+            isZh
+                ? '虚拟网卡名称已更新为 "$value"；如适配器名称未立即变化，请重新开关 TUN 或重启 FlClash'
+                : 'Adapter name updated to "$value". Toggle TUN or restart FlClash if Windows keeps the old name.',
+            level: BannerLevel.info,
+          );
+        }
+      },
+    );
+  }
+}
+
 class BypassPrivateRouteItem extends ConsumerWidget {
   const BypassPrivateRouteItem({super.key});
 
@@ -445,7 +498,10 @@ class TunSection extends ConsumerWidget {
     return OverrideSection(
       title: appLocalizations.tun,
       spec: appTunOverrideSpec(isLinux: isLinux, isWindows: isWindows),
-      items: const [BypassPrivateRouteItem(key: ValueKey(#bypassPrivateRoute))],
+      items: [
+        if (isWindows) const TunDeviceItem(key: ValueKey(#tunDevice)),
+        const BypassPrivateRouteItem(key: ValueKey(#bypassPrivateRoute)),
+      ],
     );
   }
 }
