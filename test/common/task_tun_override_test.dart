@@ -27,6 +27,7 @@ Future<YamlMap> _tunOf({
     MakeRealProfileState(
       profilesPath: '/profiles',
       profileId: 1,
+      profileType: ProfileType.url,
       rawConfig: rawConfig,
       realPatchConfig: const PatchClashConfig(),
       overrides: overrides,

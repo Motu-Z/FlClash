@@ -16,6 +16,7 @@ Future<YamlMap> _configOf(PatchClashConfig patchConfig) async {
     MakeRealProfileState(
       profilesPath: '/profiles',
       profileId: 1,
+      profileType: ProfileType.url,
       rawConfig: _profile,
       realPatchConfig: patchConfig,
       overrides: const ProfileOverrides(),

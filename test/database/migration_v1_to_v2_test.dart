@@ -1099,6 +1099,7 @@ void main() {
       MakeRealProfileState(
         profilesPath: '/profiles',
         profileId: 1,
+        profileType: ProfileType.url,
         rawConfig: {
           'proxies': [
             {'name': 'HK', 'type': 'ss'},

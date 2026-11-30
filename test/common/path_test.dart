@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +41,7 @@ void main() {
       MakeRealProfileState(
         profilesPath: await appPath.profilesPath,
         profileId: 7,
+        profileType: ProfileType.url,
         rawConfig: {
           'proxy-providers': {
             'a': {'type': 'http', 'url': proxiesUrl},
@@ -82,6 +84,7 @@ void main() {
       MakeRealProfileState(
         profilesPath: await appPath.profilesPath,
         profileId: 7,
+        profileType: ProfileType.url,
         rawConfig: {
           'proxy-providers': {
             'escape': {'type': 'file', 'path': '../../../../config.yaml'},
@@ -125,6 +128,7 @@ void main() {
       MakeRealProfileState(
         profilesPath: await appPath.profilesPath,
         profileId: 7,
+        profileType: ProfileType.url,
         rawConfig: {
           'proxy-providers': ['not-a-map'],
           'rule-providers': {

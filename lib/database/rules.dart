@@ -75,6 +75,19 @@ class RulesDao extends DatabaseAccessor<Database> with _$RulesDaoMixin {
     return query.map((row) => row.read(disabledRules.ruleId)!);
   }
 
+  /// Global rules (`profileId == null`) not disabled by [profileId].
+  Selectable<Rule> queryEnabledGlobalRules(int profileId) {
+    final disabledIds = selectOnly(disabledRules)
+      ..addColumns([disabledRules.ruleId])
+      ..where(disabledRules.profileId.equals(profileId));
+    final query = rules.select()
+      ..where((t) => t.profileId.isNull() & t.id.isNotInQuery(disabledIds))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.order, nulls: NullsOrder.last),
+      ]);
+    return query.map((item) => item.toRule());
+  }
+
   /// The profile's own rules come before the global ones it keeps.
   Selectable<Rule> queryAddedRules(int profileId) {
     final disabledIds = selectOnly(disabledRules)

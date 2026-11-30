@@ -175,6 +175,7 @@ void main() {
         MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 7,
+          profileType: ProfileType.url,
           rawConfig: rawConfig,
           realPatchConfig: const PatchClashConfig(
             mixedPort: 7893,
@@ -269,6 +270,7 @@ void main() {
         MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 7,
+          profileType: ProfileType.url,
           rawConfig: rawConfig,
           realPatchConfig: const PatchClashConfig(),
           appendSystemDns: false,
@@ -377,6 +379,7 @@ DOMAIN,c.example,REJECT
         MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 7,
+          profileType: ProfileType.url,
           rawConfig: rawConfig,
           realPatchConfig: const PatchClashConfig(mitm: Mitm(enable: true)),
           appendSystemDns: false,
@@ -429,6 +432,7 @@ DOMAIN,c.example,REJECT
         MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 7,
+          profileType: ProfileType.url,
           rawConfig: rawConfig,
           realPatchConfig: const PatchClashConfig(mitm: Mitm(enable: true)),
           appendSystemDns: false,
@@ -459,6 +463,7 @@ DOMAIN,c.example,REJECT
         const MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 9,
+          profileType: ProfileType.custom,
           rawConfig: {},
           realPatchConfig: PatchClashConfig(mitm: Mitm(enable: true)),
           appendSystemDns: false,
@@ -505,6 +510,7 @@ DOMAIN,c.example,REJECT
         MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 11,
+          profileType: ProfileType.url,
           rawConfig: rawConfig,
           realPatchConfig: const PatchClashConfig(
             geoAutoUpdate: false,
@@ -535,6 +541,7 @@ DOMAIN,c.example,REJECT
     final state = MakeRealProfileState(
       profilesPath: '/profiles',
       profileId: 12,
+      profileType: ProfileType.url,
       rawConfig: rawConfig,
       realPatchConfig: const PatchClashConfig(),
       appendSystemDns: false,
@@ -563,6 +570,7 @@ DOMAIN,c.example,REJECT
       const MakeRealProfileState(
         profilesPath: '/profiles',
         profileId: 9,
+        profileType: ProfileType.custom,
         rawConfig: {},
         realPatchConfig: PatchClashConfig(),
         appendSystemDns: false,
@@ -617,6 +625,7 @@ DOMAIN,c.example,REJECT
       MakeRealProfileState(
         profilesPath: '/profiles',
         profileId: 13,
+        profileType: ProfileType.url,
         rawConfig: rawConfig,
         realPatchConfig: const PatchClashConfig(),
         appendSystemDns: false,
@@ -645,6 +654,7 @@ DOMAIN,c.example,REJECT
         MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 14,
+          profileType: ProfileType.url,
           rawConfig: {
             'dns': {'enable': true, 'listen': '0.0.0.0:53'},
             'ntp': {'enable': true, 'write-to-system': true},
@@ -679,6 +689,7 @@ DOMAIN,c.example,REJECT
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 14,
+            profileType: ProfileType.url,
             rawConfig: {
               'external-controller': '0.0.0.0:9090',
               'secret': 'from-the-profile',
@@ -714,6 +725,7 @@ DOMAIN,c.example,REJECT
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 14,
+            profileType: ProfileType.url,
             rawConfig: {'secret': 'from-the-profile'},
             realPatchConfig: realPatchConfig,
             appendSystemDns: false,
@@ -754,6 +766,7 @@ DOMAIN,c.example,REJECT
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 14,
+            profileType: ProfileType.url,
             rawConfig: {
               'listeners': [
                 {'type': 'mixed', 'name': 'extra', 'port': 1234},
@@ -828,6 +841,7 @@ DOMAIN,c.example,REJECT
         MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 14,
+          profileType: ProfileType.url,
           rawConfig: {
             'iptables': {
               'enable': true,
@@ -867,6 +881,7 @@ DOMAIN,c.example,REJECT
         MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 13,
+          profileType: ProfileType.url,
           rawConfig: rawConfig,
           realPatchConfig: realPatchConfig,
           appendSystemDns: false,
@@ -917,6 +932,7 @@ DOMAIN,c.example,REJECT
         MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 14,
+          profileType: ProfileType.url,
           rawConfig: await decodeJSONTask<Map<String, dynamic>>(
             jsonEncode(rawConfig),
           ),
@@ -1091,6 +1107,7 @@ DOMAIN-SUFFIX,ads.example.com,REJECT
         MakeRealProfileState(
           profilesPath: tempDir.path,
           profileId: 17,
+          profileType: ProfileType.url,
           rawConfig: {
             'proxy-providers': {
               name: {'type': 'http', 'url': url},

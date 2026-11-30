@@ -200,6 +200,7 @@ abstract class MakeRealProfileState with _$MakeRealProfileState {
   const factory MakeRealProfileState({
     required String profilesPath,
     required int profileId,
+    required ProfileType profileType,
     required Map<String, dynamic> rawConfig,
     required PatchClashConfig realPatchConfig,
     @Default(ProfileOverrides()) ProfileOverrides overrides,

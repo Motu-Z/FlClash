@@ -454,6 +454,7 @@ void main() {
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 1,
+            profileType: ProfileType.url,
             rawConfig: <String, dynamic>{
               'rules': <String>['DOMAIN-SUFFIX,google.com,Auto', 'MATCH,Auto'],
             },
@@ -526,6 +527,7 @@ void main() {
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 1,
+            profileType: ProfileType.url,
             rawConfig: buildSubscriptionRawConfig(),
             realPatchConfig: const PatchClashConfig(),
             appendSystemDns: false,
@@ -564,6 +566,7 @@ void main() {
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 1,
+            profileType: ProfileType.url,
             rawConfig: buildSubscriptionRawConfig(),
             realPatchConfig: const PatchClashConfig(),
             appendSystemDns: false,
@@ -589,6 +592,7 @@ void main() {
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 1,
+            profileType: ProfileType.url,
             rawConfig: buildSubscriptionRawConfig(),
             realPatchConfig: const PatchClashConfig(),
             appendSystemDns: false,
@@ -614,6 +618,7 @@ void main() {
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 1,
+            profileType: ProfileType.url,
             rawConfig: buildSubscriptionRawConfig(),
             realPatchConfig: const PatchClashConfig(),
             appendSystemDns: false,
@@ -643,6 +648,7 @@ void main() {
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 1,
+            profileType: ProfileType.url,
             rawConfig: buildSubscriptionRawConfig(),
             realPatchConfig: const PatchClashConfig(),
             appendSystemDns: false,
@@ -661,7 +667,7 @@ void main() {
     );
 
     test(
-      'preserves custom profile rules directly without injecting global addedRules',
+      'merges global addedRules into custom profile ahead of MATCH and after custom domain rules',
       () async {
         const customRules = [
           Rule(
@@ -678,7 +684,7 @@ void main() {
           ),
           Rule(id: 3003, ruleAction: RuleAction.MATCH, ruleTarget: 'NodeGroup'),
         ];
-        final ignoredGlobalRule = buildAppProxyRule(
+        final globalAppRule = buildAppProxyRule(
           existingId: 9103,
           executablePath: r'C:\Apps\Other\other.exe',
           mode: AppProxyMode.block,
@@ -689,12 +695,13 @@ void main() {
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 2,
+            profileType: ProfileType.custom,
             rawConfig: const <String, dynamic>{},
             realPatchConfig: const PatchClashConfig(),
             appendSystemDns: false,
             proxyGroups: const [],
             rules: customRules,
-            addedRules: [ignoredGlobalRule],
+            addedRules: [globalAppRule],
             defaultUA: 'FlClash-Test',
           ),
         );
@@ -703,6 +710,7 @@ void main() {
         expect(rules, [
           'DOMAIN-SUFFIX,bing.com,DIRECT',
           'DOMAIN-SUFFIX,gemini.google.com,NodeGroup',
+          r'PROCESS-PATH,C:\Apps\Other\other.exe,REJECT',
           'MATCH,NodeGroup',
         ]);
       },
@@ -728,6 +736,7 @@ void main() {
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 1,
+            profileType: ProfileType.url,
             rawConfig: buildSubscriptionRawConfig(),
             realPatchConfig: const PatchClashConfig(),
             appendSystemDns: false,
@@ -768,6 +777,7 @@ void main() {
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 7,
+            profileType: ProfileType.url,
             rawConfig: rawConfig,
             realPatchConfig: const PatchClashConfig(),
             appendSystemDns: false,
@@ -887,6 +897,7 @@ void main() {
           MakeRealProfileState(
             profilesPath: '/profiles',
             profileId: 42,
+            profileType: ProfileType.custom,
             rawConfig: const <String, dynamic>{},
             realPatchConfig: const PatchClashConfig(),
             appendSystemDns: false,

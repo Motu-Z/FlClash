@@ -118,6 +118,19 @@ Set<String> outboundNamesOf(Map<dynamic, dynamic> config) => {
         if (item case {'name': final String name}) name,
 };
 
+List<Rule> findFilteredGlobalRules({
+  required Iterable<Rule> addedRules,
+  required Set<String> outbounds,
+}) {
+  return [
+    for (final rule in addedRules)
+      if (!rule.customExit &&
+          !RuleTarget.ruleTargets.contains((rule.ruleTarget ?? '').trim()) &&
+          !outbounds.contains((rule.ruleTarget ?? '').trim()))
+        rule,
+  ];
+}
+
 /// mihomo sends DIRECT what no rule matches, MATCH included.
 String Function(String exit) exitTargetResolver({
   required Map<String, String> targets,
@@ -393,33 +406,68 @@ Future<RealProfile> _makeRealProfileTask(MakeRealProfileState data) async {
       };
     }
   }
-  List<String> rules = [];
-  if (data.rules.isEmpty) {
-    if (rawConfig['rules'] != null) {
-      rules = List<String>.from(rawConfig['rules']);
-    }
-    if (addedRules.isNotEmpty) {
-      final exitTarget = exitTargetResolver(
-        targets: data.exitTargets,
-        outbounds: data.outboundNames ?? outboundNamesOf(rawConfig),
-        fallback: data.defaultExitTarget ?? lastMatchTarget(rules),
-      );
-      final finalAddedRules = [
-        for (final rule in addedRules)
-          (rule.customExit && rule.ruleTarget != null
-                  ? rule.copyWith(ruleTarget: exitTarget(rule.ruleTarget!))
-                  : rule)
-              .rawValue,
-      ];
-      rules = [...finalAddedRules, ...rules];
-    }
-  } else {
-    rules = data.rules.map((item) => item.rawValue).toList();
-  }
   if (data.proxyGroups.isNotEmpty) {
     rawConfig['proxy-groups'] = data.proxyGroups
         .map((item) => item.definition)
         .toList();
+  }
+  final isCustom = data.profileType == ProfileType.custom;
+  final availableOutbounds = data.outboundNames ?? outboundNamesOf(rawConfig);
+  final hasExplicitOutbounds = data.outboundNames != null;
+  final List<String> baseRules = isCustom
+      ? data.rules.map((item) => item.rawValue).toList()
+      : rawConfig['rules'] != null
+      ? List<String>.from(rawConfig['rules'])
+      : <String>[];
+  List<String> rules = baseRules;
+  if (addedRules.isNotEmpty) {
+    final exitTarget = exitTargetResolver(
+      targets: data.exitTargets,
+      outbounds: availableOutbounds,
+      fallback: data.defaultExitTarget ?? lastMatchTarget(baseRules),
+    );
+    final finalAddedRules = <String>[];
+    for (final rule in addedRules) {
+      if (rule.customExit) {
+        final resolved = rule.ruleTarget == null
+            ? rule
+            : rule.copyWith(ruleTarget: exitTarget(rule.ruleTarget!));
+        finalAddedRules.add(resolved.rawValue);
+        continue;
+      }
+      final target = (rule.ruleTarget ?? '').trim();
+      final isValidTarget =
+          RuleTarget.ruleTargets.contains(target) ||
+          !hasExplicitOutbounds ||
+          availableOutbounds.contains(target);
+      if (target.isNotEmpty && isValidTarget) {
+        finalAddedRules.add(rule.rawValue);
+      }
+    }
+    if (isCustom) {
+      final customNonMatch = <String>[];
+      final customMatch = <String>[];
+      for (final rule in data.rules) {
+        if (rule.ruleAction == RuleAction.MATCH) {
+          customMatch.add(rule.rawValue);
+        } else {
+          customNonMatch.add(rule.rawValue);
+        }
+      }
+      final existingSet = {...customNonMatch, ...customMatch};
+      final dedupedAdded = [
+        for (final raw in finalAddedRules)
+          if (existingSet.add(raw)) raw,
+      ];
+      rules = [...customNonMatch, ...dedupedAdded, ...customMatch];
+    } else {
+      final seenAdded = <String>{};
+      final dedupedAdded = [
+        for (final raw in finalAddedRules)
+          if (seenAdded.add(raw)) raw,
+      ];
+      rules = [...dedupedAdded, ...baseRules];
+    }
   }
   final mitmRules = mitm.exits.isEmpty
       ? mitm.rules

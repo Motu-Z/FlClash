@@ -24,6 +24,7 @@ Future<YamlMap?> _ntpOf({
     MakeRealProfileState(
       profilesPath: '/profiles',
       profileId: 1,
+      profileType: ProfileType.url,
       rawConfig: rawConfig,
       realPatchConfig: const PatchClashConfig(),
       overrides: overrides,

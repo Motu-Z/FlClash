@@ -101,7 +101,7 @@ void main() {
 
     expect(state.script, isNull);
     expect(state.exitTargets, {'PROXY': 'Proxy'});
-    expect(state.addedRules, isEmpty);
+    expect(state.addedRules.map((rule) => rule.id), [10]);
     expect(state.rules.map((rule) => rule.id), [11]);
   });
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_models.dart';
@@ -129,6 +130,7 @@ void main() {
         const MakeRealProfileState(
           profilesPath: '/profiles',
           profileId: 1,
+          profileType: ProfileType.url,
           rawConfig: <String, dynamic>{'rules': <String>[]},
           realPatchConfig: PatchClashConfig(
             tun: Tun(enable: true, device: 'ZMotuTun'),

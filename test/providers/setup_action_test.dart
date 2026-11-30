@@ -1247,7 +1247,7 @@ void main() {
         Profile.normal(label: 'p').copyWith(scriptId: 1),
         true,
       ),
-      ('a custom profile', Profile.custom(label: 'p'), false),
+      ('a custom profile', Profile.custom(label: 'p'), true),
     ]) {
       test('${applies ? 'applies' : 'leaves alone'} $name', () async {
         final setupAction = TestSetupAction();

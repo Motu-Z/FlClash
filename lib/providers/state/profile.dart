@@ -130,6 +130,7 @@ Future<SetupState> setupState(Ref ref, int? profileId) async {
     if (profileType == ProfileType.custom) {
       final custom = await database.readApart(_customSetupReader(profileId));
       rules = custom.rules;
+      addedRules = custom.addedRules;
       proxyGroups = custom.proxyGroups;
       clashProviders = custom.clashProviders;
       profileProviders = allProfileProviders;
@@ -190,6 +191,7 @@ Future<List<MitmModuleSource>> mitmModuleSources(
 
 typedef _CustomSetupRead = ({
   List<Rule> rules,
+  List<Rule> addedRules,
   List<ProxyGroup> proxyGroups,
   List<ClashProvider> clashProviders,
   List<CustomProxy> appProxies,
@@ -199,6 +201,7 @@ typedef _CustomSetupRead = ({
 Future<_CustomSetupRead> Function(Database) _customSetupReader(int profileId) =>
     (db) async => (
       rules: await db.rulesDao.queryProfileRules(profileId).get(),
+      addedRules: await db.rulesDao.queryEnabledGlobalRules(profileId).get(),
       proxyGroups: await db.proxyGroupsDao.query(profileId).get(),
       clashProviders: await db.clashProvidersDao.query().get(),
       appProxies: await db.customProxiesDao.query().get(),

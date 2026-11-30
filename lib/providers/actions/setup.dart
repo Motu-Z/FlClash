@@ -43,6 +43,18 @@ int _nextRunTime(int? shown, Duration elapsed) {
   return (next - elapsed.inMilliseconds).abs() > 1000 ? rounded : next;
 }
 
+class FilteredGlobalRules extends Notifier<List<Rule>> {
+  @override
+  List<Rule> build() => const <Rule>[];
+
+  void setRules(List<Rule> rules) {
+    state = List<Rule>.unmodifiable(rules);
+  }
+}
+
+final filteredGlobalRulesProvider =
+    NotifierProvider<FilteredGlobalRules, List<Rule>>(FilteredGlobalRules.new);
+
 @Riverpod(keepAlive: true)
 class SetupAction extends _$SetupAction {
   CoreController get _core => ref.read(coreHandlerProvider);
@@ -466,7 +478,7 @@ class SetupAction extends _$SetupAction {
 
   void applyIfGlobalRulesUsed() {
     final profile = ref.read(currentProfileProvider);
-    if (profile == null || profile.type == ProfileType.custom) {
+    if (profile == null) {
       return;
     }
     applyProfileDebounce(silence: true);
@@ -617,8 +629,32 @@ class SetupAction extends _$SetupAction {
     final injected = await _resolveInjectedProviders(
       setupState,
       proxyGroups: proxyGroups,
-      rules: rules,
+      rules: [...rules, ...setupState.addedRules],
     );
+    final resolvedOutbounds = isCustom
+        ? {
+            for (final proxy in setupState.appProxies) proxy.name,
+            for (final group in setupState.proxyGroups) group.name,
+          }
+        : profileBase != null &&
+              (hasCustomExit ||
+                  setupState.addedRules.any(
+                    (rule) =>
+                        !rule.customExit &&
+                        !RuleTarget.ruleTargets.contains(
+                          (rule.ruleTarget ?? '').trim(),
+                        ),
+                  ))
+        ? await _outboundNamesOf(profileId, profileBase.base.digest)
+        : outboundNamesOf(rawConfig);
+    ref
+        .read(filteredGlobalRulesProvider.notifier)
+        .setRules(
+          findFilteredGlobalRules(
+            addedRules: setupState.addedRules,
+            outbounds: resolvedOutbounds,
+          ),
+        );
     final res = await makeRealProfileTask(
       MakeRealProfileState(
         rules: rules,
@@ -627,6 +663,7 @@ class SetupAction extends _$SetupAction {
         injectedRuleProviders: injected.rules,
         profilesPath: directory,
         profileId: profileId,
+        profileType: setupState.profileType,
         rawConfig: rawConfig,
         realPatchConfig: patchConfig,
         overrides: setupState.overrides,
@@ -640,9 +677,7 @@ class SetupAction extends _$SetupAction {
         defaultUA: defaultUA,
         authentication: networkSetting.authentication.credentials,
         exitTargets: setupState.exitTargets,
-        outboundNames: profileBase != null && hasCustomExit
-            ? await _outboundNamesOf(profileId, profileBase.base.digest)
-            : null,
+        outboundNames: resolvedOutbounds,
         defaultExitTarget: profileBase == null
             ? null
             : lastMatchTarget(profileBase.base.matchRules),

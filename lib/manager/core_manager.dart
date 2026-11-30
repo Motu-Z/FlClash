@@ -27,6 +27,21 @@ class CoreManager extends ConsumerStatefulWidget {
 class _CoreContainerState extends ConsumerState<CoreManager>
     with CoreEventListener {
   CoreController get _core => ref.read(coreHandlerProvider);
+  ProviderSubscription<AsyncValue<List<int>>>? _disabledRulesSub;
+
+  void _watchDisabledRules(int? profileId) {
+    _disabledRulesSub?.close();
+    _disabledRulesSub = profileId == null
+        ? null
+        : ref.listenManual(profileDisabledRuleIdsProvider(profileId), (
+            prev,
+            next,
+          ) {
+            if (prev?.value != null && next.hasValue) {
+              ref.read(setupActionProvider.notifier).applyIfGlobalRulesUsed();
+            }
+          });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -61,6 +76,12 @@ class _CoreContainerState extends ConsumerState<CoreManager>
     ref.listenManual(globalRulesProvider, (prev, next) {
       if (prev?.value != null && next.hasValue) {
         ref.read(setupActionProvider.notifier).applyIfGlobalRulesUsed();
+      }
+    });
+    _watchDisabledRules(ref.read(currentProfileIdProvider));
+    ref.listenManual(currentProfileIdProvider, (prev, next) {
+      if (prev != next) {
+        _watchDisabledRules(next);
       }
     });
     ref.listenManual(
@@ -113,6 +134,7 @@ class _CoreContainerState extends ConsumerState<CoreManager>
 
   @override
   void dispose() {
+    _disabledRulesSub?.close();
     coreEventManager.removeListener(this);
     super.dispose();
   }
