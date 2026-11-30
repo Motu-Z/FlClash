@@ -526,11 +526,8 @@ void main() {
             ],
             child: Consumer(
               builder: (context, ref, _) => FilledButton(
-                onPressed: () => openConnectionRuleFlow(
-                  context,
-                  ref,
-                  _buildTracker(),
-                ),
+                onPressed: () =>
+                    openConnectionRuleFlow(context, ref, _buildTracker()),
                 child: const Text('open'),
               ),
             ),
