@@ -132,81 +132,81 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
       body: Builder(
         builder: (context) => Column(
           children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 8),
-            child: Column(
-              spacing: 8,
-              children: [
-                _TunStatusBanner(
-                  tunEnabled: tunEnabled,
-                  isZh: isZh,
-                  onEnableTun: _handleEnableTun,
-                ),
-                if (state.runningProcesses.hasError)
-                  _ProcessErrorBanner(
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 8),
+              child: Column(
+                spacing: 8,
+                children: [
+                  _TunStatusBanner(
+                    tunEnabled: tunEnabled,
                     isZh: isZh,
-                    onRetry: () =>
-                        ref.read(appProxyProvider.notifier).refreshProcesses(),
+                    onEnableTun: _handleEnableTun,
                   ),
-                _FilterBar(
-                  filter: state.filter,
-                  totalCount: allEntries.length,
-                  configuredCount: allEntries
-                      .where((item) => item.isConfigured)
-                      .length,
-                  runningCount: allEntries
-                      .where((item) => item.isRunning)
-                      .length,
-                  isZh: isZh,
-                  onChanged: (filter) =>
-                      ref.read(appProxyProvider.notifier).setFilter(filter),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: NullStatusSwitcher(
-              isLoading: state.runningProcesses.isLoading && allEntries.isEmpty,
-              isEmpty: filteredEntries.isEmpty,
-              isSearching: state.searchQuery.trim().isNotEmpty,
-              nullStatus: NullStatus(
-                label: isZh
-                    ? '暂无匹配应用，可点击右上角刷新进程或手动浏览 EXE'
-                    : 'No matching apps. Refresh processes or browse an EXE.',
-                illustration: NullStatusIllustration.rules,
-              ),
-              child: PrismListView(
-                padding: EdgeInsets.fromLTRB(
-                  16,
-                  4,
-                  16,
-                  16 + context.bottomInset,
-                ),
-                itemCount: filteredEntries.length,
-                itemBuilder: (context, index) {
-                  final entry = filteredEntries[index];
-                  return ItemPositionProvider(
-                    key: ValueKey(entry.normalizedPath),
-                    position: ItemPosition.get(index, filteredEntries.length),
-                    child: _AppProxyRow(
-                      entry: entry,
-                      availableGroups: availableGroups,
+                  if (state.runningProcesses.hasError)
+                    _ProcessErrorBanner(
                       isZh: isZh,
-                      onModeSelected: (mode, {proxyGroup}) =>
-                          _handleSetMode(entry, mode, proxyGroup: proxyGroup),
-                      onRemoveManual: entry.isManual
-                          ? () => unawaited(
-                              ref
-                                  .read(appProxyProvider.notifier)
-                                  .removeManualPath(entry.executablePath),
-                            )
-                          : null,
+                      onRetry: () =>
+                          ref.read(appProxyProvider.notifier).refreshProcesses(),
                     ),
-                  );
-                },
+                  _FilterBar(
+                    filter: state.filter,
+                    totalCount: allEntries.length,
+                    configuredCount: allEntries
+                        .where((item) => item.isConfigured)
+                        .length,
+                    runningCount: allEntries
+                        .where((item) => item.isRunning)
+                        .length,
+                    isZh: isZh,
+                    onChanged: (filter) =>
+                        ref.read(appProxyProvider.notifier).setFilter(filter),
+                  ),
+                ],
               ),
             ),
-          ),
+            Expanded(
+              child: NullStatusSwitcher(
+                isLoading: state.runningProcesses.isLoading && allEntries.isEmpty,
+                isEmpty: filteredEntries.isEmpty,
+                isSearching: state.searchQuery.trim().isNotEmpty,
+                nullStatus: NullStatus(
+                  label: isZh
+                      ? '暂无匹配应用，可点击右上角刷新进程或手动浏览 EXE'
+                      : 'No matching apps. Refresh processes or browse an EXE.',
+                  illustration: NullStatusIllustration.rules,
+                ),
+                child: PrismListView(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    4,
+                    16,
+                    16 + context.bottomInset,
+                  ),
+                  itemCount: filteredEntries.length,
+                  itemBuilder: (context, index) {
+                    final entry = filteredEntries[index];
+                    return ItemPositionProvider(
+                      key: ValueKey(entry.normalizedPath),
+                      position: ItemPosition.get(index, filteredEntries.length),
+                      child: _AppProxyRow(
+                        entry: entry,
+                        availableGroups: availableGroups,
+                        isZh: isZh,
+                        onModeSelected: (mode, {proxyGroup}) =>
+                            _handleSetMode(entry, mode, proxyGroup: proxyGroup),
+                        onRemoveManual: entry.isManual
+                            ? () => unawaited(
+                                ref
+                                    .read(appProxyProvider.notifier)
+                                    .removeManualPath(entry.executablePath),
+                              )
+                            : null,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
           ],
         ),
       ),
