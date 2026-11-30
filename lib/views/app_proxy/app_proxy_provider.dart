@@ -55,6 +55,14 @@ class AppProxyState {
   }
 }
 
+final appProxyActiveRulesProvider = Provider<AsyncValue<List<Rule>>>((ref) {
+  final profile = ref.watch(currentProfileProvider);
+  if (profile != null && profile.type == ProfileType.custom) {
+    return ref.watch(profileRulesProvider(profile.id));
+  }
+  return ref.watch(globalRulesProvider);
+});
+
 class AppProxyNotifier extends Notifier<AppProxyState> {
   @visibleForTesting
   static RunningProcessesFetcher processFetcher = listRunningProcesses;
@@ -71,6 +79,7 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
   static PathExistsChecker checkPathExists = (path) => File(path).exists();
 
   Future<void> _manualQueue = Future<void>.value();
+  Future<void> _ruleQueue = Future<void>.value();
   bool _manualLoaded = false;
   int _verifyGeneration = 0;
   Future<void>? _inFlightRefresh;
@@ -78,6 +87,7 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
   @override
   AppProxyState build() {
     _manualQueue = Future<void>.value();
+    _ruleQueue = Future<void>.value();
     _manualLoaded = false;
     _verifyGeneration = 0;
     _inFlightRefresh = null;
@@ -88,6 +98,18 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
   Future<T> _enqueueManualOp<T>(Future<T> Function() action) {
     final completer = Completer<T>();
     _manualQueue = _manualQueue.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
+  }
+
+  Future<T> _enqueueRuleOp<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _ruleQueue = _ruleQueue.then((_) async {
       try {
         completer.complete(await action());
       } catch (error, stackTrace) {
@@ -175,7 +197,8 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
           in state.runningProcesses.value ?? const <RunningProcessInfo>[])
         normalizeWindowsExecutablePath(proc.executablePath),
     };
-    final globalRules = ref.read(globalRulesProvider).value ?? const <Rule>[];
+    final activeRules =
+        ref.read(appProxyActiveRulesProvider).value ?? const <Rule>[];
     final candidates = <String, String>{};
     for (final path in state.manualPaths) {
       final key = normalizeWindowsExecutablePath(path);
@@ -183,7 +206,7 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
         candidates.putIfAbsent(key, () => path);
       }
     }
-    for (final rule in globalRules) {
+    for (final rule in activeRules) {
       if (rule.ruleAction != RuleAction.PROCESS_PATH) {
         continue;
       }
@@ -260,40 +283,92 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
     });
   }
 
-  void setAppMode({
+  int? _customProfileId() {
+    final profile = ref.read(currentProfileProvider);
+    if (profile != null && profile.type == ProfileType.custom) {
+      return profile.id;
+    }
+    return null;
+  }
+
+  void _notifyCustomProfileRulesChanged() {
+    if (ref.exists(setupActionProvider)) {
+      ref
+          .read(setupActionProvider.notifier)
+          .applyProfileDebounce(silence: true);
+    }
+  }
+
+  Future<void> setAppMode({
     required String executablePath,
     required AppProxyMode mode,
     String? proxyGroup,
   }) {
-    final availableGroups = ref
-        .read(groupsProvider)
-        .map((group) => group.name)
-        .toList();
-    final currentRules = ref.read(globalRulesProvider).value ?? const [];
-    final (:updatedRule, :duplicateIds) = prepareAppRuleUpsert(
-      currentRules: currentRules,
-      executablePath: executablePath,
-      mode: mode,
-      proxyGroup: proxyGroup,
-      availableGroups: availableGroups,
-    );
-    final notifier = ref.read(globalRulesProvider.notifier);
-    if (duplicateIds.isNotEmpty) {
-      notifier.delAll(duplicateIds);
-    }
-    notifier.put(updatedRule);
+    return _enqueueRuleOp(() async {
+      if (!ref.mounted) {
+        return;
+      }
+      final availableGroups = ref
+          .read(groupsProvider)
+          .map((group) => group.name)
+          .toList();
+      final customId = _customProfileId();
+      final currentRules = customId != null
+          ? await ref.read(profileRulesProvider(customId).future)
+          : await ref.read(globalRulesProvider.future);
+      if (!ref.mounted) {
+        return;
+      }
+      final (:updatedRule, :duplicateIds) = prepareAppRuleUpsert(
+        currentRules: currentRules,
+        executablePath: executablePath,
+        mode: mode,
+        proxyGroup: proxyGroup,
+        availableGroups: availableGroups,
+      );
+      if (customId != null) {
+        final notifier = ref.read(profileRulesProvider(customId).notifier);
+        if (duplicateIds.isNotEmpty) {
+          notifier.delAll(duplicateIds);
+        }
+        notifier.put(updatedRule);
+        _notifyCustomProfileRulesChanged();
+        return;
+      }
+      final notifier = ref.read(globalRulesProvider.notifier);
+      if (duplicateIds.isNotEmpty) {
+        notifier.delAll(duplicateIds);
+      }
+      notifier.put(updatedRule);
+    });
   }
 
-  void clearAppRule(String executablePath) {
-    final currentRules = ref.read(globalRulesProvider).value ?? const [];
-    final ids = findAppRuleIds(
-      currentRules: currentRules,
-      executablePath: executablePath,
-    );
-    if (ids.isEmpty) {
-      return;
-    }
-    ref.read(globalRulesProvider.notifier).delAll(ids);
+  Future<void> clearAppRule(String executablePath) {
+    return _enqueueRuleOp(() async {
+      if (!ref.mounted) {
+        return;
+      }
+      final customId = _customProfileId();
+      final currentRules = customId != null
+          ? await ref.read(profileRulesProvider(customId).future)
+          : await ref.read(globalRulesProvider.future);
+      if (!ref.mounted) {
+        return;
+      }
+      final ids = findAppRuleIds(
+        currentRules: currentRules,
+        executablePath: executablePath,
+      );
+      if (ids.isEmpty) {
+        return;
+      }
+      if (customId != null) {
+        ref.read(profileRulesProvider(customId).notifier).delAll(ids);
+        _notifyCustomProfileRulesChanged();
+        return;
+      }
+      ref.read(globalRulesProvider.notifier).delAll(ids);
+    });
   }
 }
 

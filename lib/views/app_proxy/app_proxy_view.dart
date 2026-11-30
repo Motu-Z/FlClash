@@ -119,24 +119,26 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
         .update((state) => state.copyWith.tun(enable: true));
   }
 
-  void _handleSetMode(
+  Future<void> _handleSetMode(
     AppProxyEntry entry,
     AppProxyMode? mode, {
     String? proxyGroup,
-  }) {
+  }) async {
     final notifier = ref.read(appProxyProvider.notifier);
     try {
       if (mode == null) {
-        notifier.clearAppRule(entry.executablePath);
+        await notifier.clearAppRule(entry.executablePath);
         return;
       }
-      notifier.setAppMode(
+      await notifier.setAppMode(
         executablePath: entry.executablePath,
         mode: mode,
         proxyGroup: proxyGroup,
       );
     } on MessageException catch (error) {
-      dialogs.showBanner(error.message, level: BannerLevel.error);
+      if (mounted) {
+        dialogs.showBanner(error.message, level: BannerLevel.error);
+      }
     }
   }
 
@@ -144,7 +146,8 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
   Widget build(BuildContext context) {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final state = ref.watch(appProxyProvider);
-    final globalRules = ref.watch(globalRulesProvider).value ?? const <Rule>[];
+    final activeRules =
+        ref.watch(appProxyActiveRulesProvider).value ?? const <Rule>[];
     final groups = ref.watch(groupsProvider);
     final availableGroups = [for (final group in groups) group.name];
     final tunEnabled = ref.watch(
@@ -153,7 +156,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
 
     final allEntries = mergeRunningAndConfiguredApps(
       runningProcesses: state.runningProcesses.value ?? const [],
-      globalRules: globalRules,
+      globalRules: activeRules,
       manualPaths: state.manualPaths,
       missingPaths: state.missingPaths,
     );
@@ -253,8 +256,9 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                         entry: entry,
                         availableGroups: availableGroups,
                         isZh: isZh,
-                        onModeSelected: (mode, {proxyGroup}) =>
-                            _handleSetMode(entry, mode, proxyGroup: proxyGroup),
+                        onModeSelected: (mode, {proxyGroup}) => unawaited(
+                          _handleSetMode(entry, mode, proxyGroup: proxyGroup),
+                        ),
                         onRemoveManual: entry.isManual
                             ? () => unawaited(
                                 ref
@@ -326,8 +330,8 @@ class _TunStatusBanner extends StatelessWidget {
     final accent = tunEnabled ? colorScheme.primary : colorScheme.error;
     final message = tunEnabled
         ? (isZh
-              ? 'TUN 模式已开启（适用于标准订阅/文件配置，全局 PROCESS-PATH 规则优先于订阅规则；DIRECT 仍经 TUN/内核按直连策略出站）。'
-              : 'TUN is enabled (standard URL/file profiles: global PROCESS-PATH rules take precedence; DIRECT still enters TUN and routes via DIRECT).')
+              ? 'TUN 模式已开启（规则作用于当前激活配置，PROCESS-PATH 规则优先于域名与默认规则；DIRECT 仍经 TUN/内核按直连策略出站）。'
+              : 'TUN is enabled (rules apply to the active profile; PROCESS-PATH takes precedence over domain rules; DIRECT still routes via DIRECT).')
         : (isZh
               ? 'TUN 模式未开启：Windows 下 PROCESS-PATH 应用分流依赖 TUN 接管流量，未开启时规则不会对未走系统代理的应用生效。'
               : 'TUN is off: Windows PROCESS-PATH per-app routing requires TUN to capture app traffic.');
