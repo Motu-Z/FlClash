@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -7,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'tracker_mitm_host.dart';
+import 'tracker_rule_helper.dart';
 import 'tracker_texts.dart';
 
 /// What a page lets a connection's menu do to its list.
@@ -41,6 +44,7 @@ List<PopupMenuItem> trackerDetailMenuItems(
   TrackerInfo trackerInfo,
 ) {
   final appLocalizations = context.appLocalizations;
+  final isZh = Localizations.localeOf(context).languageCode == 'zh';
   final metadata = trackerInfo.metadata;
   final destination = trackerEndpointText(
     metadata.destinationIP,
@@ -51,6 +55,28 @@ List<PopupMenuItem> trackerDetailMenuItems(
     metadata,
     ref.read(patchClashConfigProvider).mitm,
   );
+  final profile = ref.read(currentProfileProvider);
+  final supportsGlobal = availableRuleScopes(
+    profile,
+  ).contains(ConnectionRuleScope.global);
+  final profileRules = profile == null
+      ? const <Rule>[]
+      : ref.read(profileRulesProvider(profile.id)).value ?? const <Rule>[];
+  final globalRules = supportsGlobal
+      ? ref.read(globalRulesProvider).value ?? const <Rule>[]
+      : const <Rule>[];
+  final matchedLocal = findMatchedLocalRule(
+    trackerInfo: trackerInfo,
+    profileRules: profileRules,
+    globalRules: globalRules,
+    supportsGlobalRules: supportsGlobal,
+  );
+  final close = TrackerMenuScope.of(context)?.close;
+  final onClose = close == null ? null : () => close(trackerInfo);
+  final createLabel = matchedLocal == null && trackerInfo.rule.isNotEmpty
+      ? (isZh ? '创建覆盖规则' : 'Create override rule')
+      : (isZh ? '从连接创建规则' : 'Create rule from connection');
+
   return [
     if (metadata.host.isNotEmpty)
       copyMenuItem(appLocalizations.copyHost, metadata.host),
@@ -59,6 +85,34 @@ List<PopupMenuItem> trackerDetailMenuItems(
     copyMenuItem(
       appLocalizations.copySummary,
       trackerSummaryText(appLocalizations, trackerInfo),
+    ),
+    if (matchedLocal != null)
+      PopupMenuItem(
+        glyph: AppGlyphs.edit,
+        label: isZh ? '编辑命中规则' : 'Edit matched rule',
+        section: const PopupMenuSection(),
+        onPressed: () => unawaited(
+          openConnectionRuleFlow(
+            context,
+            ref,
+            trackerInfo,
+            matchedLocalRule: matchedLocal,
+            onCloseConnection: onClose,
+          ),
+        ),
+      ),
+    PopupMenuItem(
+      glyph: AppGlyphs.addCircle,
+      label: createLabel,
+      section: matchedLocal == null ? const PopupMenuSection() : null,
+      onPressed: () => unawaited(
+        openConnectionRuleFlow(
+          context,
+          ref,
+          trackerInfo,
+          onCloseConnection: onClose,
+        ),
+      ),
     ),
     if (rsFeature && mitmChange != null)
       PopupMenuItem(
