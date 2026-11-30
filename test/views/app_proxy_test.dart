@@ -20,7 +20,6 @@ import 'package:rust_api/rust_api.dart' show RunningProcessInfo;
 import '../helpers/app_paths.dart';
 import '../helpers/preferences.dart';
 
-
 class _TestGlobalRules extends GlobalRules {
   _TestGlobalRules(this.loader);
 
