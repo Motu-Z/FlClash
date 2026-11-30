@@ -2,6 +2,8 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:rust_api/rust_api.dart' show RunningProcessInfo;
 
+const appProxyLogicalExitTarget = 'MATCH';
+
 enum AppProxyMode { proxy, direct, block }
 
 enum AppProxyFilter { all, configured, running }
@@ -15,6 +17,7 @@ class AppProxyEntry {
     required this.pids,
     this.mode,
     this.targetGroup,
+    this.isLogicalExit = false,
     this.ruleId,
     this.isManual = false,
     this.pathExists = true,
@@ -27,6 +30,7 @@ class AppProxyEntry {
   final List<int> pids;
   final AppProxyMode? mode;
   final String? targetGroup;
+  final bool isLogicalExit;
   final int? ruleId;
   final bool isManual;
   final bool pathExists;
@@ -90,19 +94,34 @@ String deriveAppDisplayName(String executablePath, {String? processName}) {
   return candidate.isNotEmpty ? candidate : executablePath;
 }
 
-AppProxyMode? appProxyModeFromTarget(String? target) {
+AppProxyMode? appProxyModeFromTarget(
+  String? target, {
+  bool customExit = false,
+}) {
   final value = target?.trim();
+  if (customExit && (value == null || value.isEmpty)) {
+    return AppProxyMode.proxy;
+  }
   if (value == null || value.isEmpty) {
     return null;
   }
-  if (value == RuleTarget.DIRECT.value) {
+  if (!customExit && value == RuleTarget.DIRECT.value) {
     return AppProxyMode.direct;
   }
-  if (value == RuleTarget.REJECT.value ||
-      value == RuleTarget.REJECT_DROP.value) {
+  if (!customExit &&
+      (value == RuleTarget.REJECT.value ||
+          value == RuleTarget.REJECT_DROP.value)) {
     return AppProxyMode.block;
   }
   return AppProxyMode.proxy;
+}
+
+bool isLogicalExitAppProxyRule(Rule? rule) {
+  if (rule == null || !rule.customExit) {
+    return false;
+  }
+  final target = rule.ruleTarget?.trim() ?? '';
+  return target.isEmpty || target == appProxyLogicalExitTarget;
 }
 
 List<AppProxyEntry> mergeRunningAndConfiguredApps({
@@ -162,7 +181,12 @@ List<AppProxyEntry> mergeRunningAndConfiguredApps({
   for (final MapEntry(:key, :value) in runningGroups.entries) {
     final rule = configuredByPath[key];
     final sortedPids = value.pids.toList()..sort();
-    final mode = appProxyModeFromTarget(rule?.ruleTarget);
+    final mode = appProxyModeFromTarget(
+      rule?.ruleTarget,
+      customExit: rule?.customExit ?? false,
+    );
+    final logicalExit =
+        mode == AppProxyMode.proxy && isLogicalExitAppProxyRule(rule);
     entriesByPath[key] = AppProxyEntry(
       executablePath: value.executablePath,
       normalizedPath: key,
@@ -173,7 +197,10 @@ List<AppProxyEntry> mergeRunningAndConfiguredApps({
       processName: value.processName,
       pids: sortedPids,
       mode: mode,
-      targetGroup: mode == AppProxyMode.proxy ? rule?.ruleTarget : null,
+      targetGroup: logicalExit
+          ? null
+          : (mode == AppProxyMode.proxy ? rule?.ruleTarget?.trim() : null),
+      isLogicalExit: logicalExit,
       ruleId: rule?.id,
       isManual: manualByPath.containsKey(key),
       pathExists: true,
@@ -186,7 +213,12 @@ List<AppProxyEntry> mergeRunningAndConfiguredApps({
     }
     final path = value.content!.trim();
     final processName = executableFileName(path);
-    final mode = appProxyModeFromTarget(value.ruleTarget);
+    final mode = appProxyModeFromTarget(
+      value.ruleTarget,
+      customExit: value.customExit,
+    );
+    final logicalExit =
+        mode == AppProxyMode.proxy && isLogicalExitAppProxyRule(value);
     entriesByPath[key] = AppProxyEntry(
       executablePath: path,
       normalizedPath: key,
@@ -194,7 +226,10 @@ List<AppProxyEntry> mergeRunningAndConfiguredApps({
       processName: processName,
       pids: const <int>[],
       mode: mode,
-      targetGroup: mode == AppProxyMode.proxy ? value.ruleTarget : null,
+      targetGroup: logicalExit
+          ? null
+          : (mode == AppProxyMode.proxy ? value.ruleTarget?.trim() : null),
+      isLogicalExit: logicalExit,
       ruleId: value.id,
       isManual: manualByPath.containsKey(key),
       pathExists: !missingPaths.contains(key),

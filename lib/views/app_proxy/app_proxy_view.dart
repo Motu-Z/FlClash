@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -9,9 +10,27 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app_proxy_migration.dart';
 import 'app_proxy_models.dart';
 import 'app_proxy_provider.dart';
 import 'app_proxy_rules.dart';
+
+String resolveActiveMainExitDisplay({
+  required Profile? profile,
+  required List<String> availableGroups,
+}) {
+  final configured = profile?.exitTargets[appProxyLogicalExitTarget]?.trim();
+  if (configured != null &&
+      configured.isNotEmpty &&
+      (availableGroups.contains(configured) ||
+          RuleTarget.ruleTargets.contains(configured))) {
+    return configured;
+  }
+  if (availableGroups.isNotEmpty) {
+    return availableGroups.first;
+  }
+  return RuleTarget.DIRECT.value;
+}
 
 class AppProxyView extends ConsumerStatefulWidget {
   const AppProxyView({super.key});
@@ -123,6 +142,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
     AppProxyEntry entry,
     AppProxyMode? mode, {
     String? proxyGroup,
+    bool followActiveExit = false,
   }) async {
     final notifier = ref.read(appProxyProvider.notifier);
     try {
@@ -134,6 +154,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
         executablePath: entry.executablePath,
         mode: mode,
         proxyGroup: proxyGroup,
+        followActiveExit: followActiveExit,
       );
     } on MessageException catch (error) {
       if (mounted) {
@@ -148,8 +169,14 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
     final state = ref.watch(appProxyProvider);
     final activeRules =
         ref.watch(appProxyActiveRulesProvider).value ?? const <Rule>[];
+    final currentProfile = ref.watch(currentProfileProvider);
+    final filteredRules = ref.watch(filteredGlobalRulesProvider);
     final groups = ref.watch(groupsProvider);
     final availableGroups = [for (final group in groups) group.name];
+    final resolvedMainExit = resolveActiveMainExitDisplay(
+      profile: currentProfile,
+      availableGroups: availableGroups,
+    );
     final tunEnabled = ref.watch(
       patchClashConfigProvider.select((config) => config.tun.enable),
     );
@@ -160,6 +187,13 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
       manualPaths: state.manualPaths,
       missingPaths: state.missingPaths,
     );
+    final invalidEntries = [
+      for (final entry in allEntries)
+        if (!hasValidProxyGroup(entry, availableGroups)) entry,
+    ];
+    final filteredProcessRuleCount = filteredRules
+        .where((rule) => rule.ruleAction == RuleAction.PROCESS_PATH)
+        .length;
     final filteredEntries = _filterEntries(
       allEntries,
       query: state.searchQuery,
@@ -203,6 +237,18 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                     isZh: isZh,
                     onEnableTun: _handleEnableTun,
                   ),
+                  if (invalidEntries.isNotEmpty || filteredProcessRuleCount > 0)
+                    _InvalidGroupBanner(
+                      invalidCount: invalidEntries.isNotEmpty
+                          ? invalidEntries.length
+                          : filteredProcessRuleCount,
+                      isZh: isZh,
+                    ),
+                  if (state.migrationReport.hasUncertainRules)
+                    _UncertainMigrationBanner(
+                      report: state.migrationReport,
+                      isZh: isZh,
+                    ),
                   if (state.runningProcesses.hasError ||
                       state.lastRefreshFailed)
                     _ProcessErrorBanner(
@@ -255,10 +301,19 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                       child: _AppProxyRow(
                         entry: entry,
                         availableGroups: availableGroups,
+                        resolvedMainExit: resolvedMainExit,
                         isZh: isZh,
-                        onModeSelected: (mode, {proxyGroup}) => unawaited(
-                          _handleSetMode(entry, mode, proxyGroup: proxyGroup),
-                        ),
+                        onModeSelected:
+                            (mode, {proxyGroup, followActiveExit = false}) {
+                              unawaited(
+                                _handleSetMode(
+                                  entry,
+                                  mode,
+                                  proxyGroup: proxyGroup,
+                                  followActiveExit: followActiveExit,
+                                ),
+                              );
+                            },
                         onRemoveManual: entry.isManual
                             ? () => unawaited(
                                 ref
@@ -330,8 +385,8 @@ class _TunStatusBanner extends StatelessWidget {
     final accent = tunEnabled ? colorScheme.primary : colorScheme.error;
     final message = tunEnabled
         ? (isZh
-              ? 'TUN 模式已开启（规则作用于当前激活配置，PROCESS-PATH 规则优先于域名与默认规则；DIRECT 仍经 TUN/内核按直连策略出站）。'
-              : 'TUN is enabled (rules apply to the active profile; PROCESS-PATH takes precedence over domain rules; DIRECT still routes via DIRECT).')
+              ? 'TUN 模式已开启（规则作用于全局配置，PROCESS-PATH 规则优先于域名与默认规则；DIRECT 仍经 TUN/内核按直连策略出站）。'
+              : 'TUN is enabled (rules apply globally across profiles; PROCESS-PATH takes precedence over domain rules; DIRECT still routes via DIRECT).')
         : (isZh
               ? 'TUN 模式未开启：Windows 下 PROCESS-PATH 应用分流依赖 TUN 接管流量，未开启时规则不会对未走系统代理的应用生效。'
               : 'TUN is off: Windows PROCESS-PATH per-app routing requires TUN to capture app traffic.');
@@ -368,6 +423,87 @@ class _TunStatusBanner extends StatelessWidget {
                 label: isZh ? '开启 TUN' : 'Enable TUN',
                 onPressed: onEnableTun,
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InvalidGroupBanner extends StatelessWidget {
+  const _InvalidGroupBanner({required this.invalidCount, required this.isZh});
+
+  final int invalidCount;
+  final bool isZh;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: colorScheme.error.opacity15,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: colorScheme.error.opacity30),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Row(
+          spacing: 12,
+          children: [
+            GlyphIcon(AppGlyphs.warning, size: 18, color: colorScheme.error),
+            Expanded(
+              child: Text(
+                isZh
+                    ? '有 $invalidCount 条应用代理规则指向当前配置中不存在的代理组，已从生成配置安全过滤（不会静默改为 DIRECT）。建议切换为“跟随当前配置主出口”。'
+                    : '$invalidCount app proxy rule(s) reference a proxy group missing in the active profile and were safely excluded from generated YAML. Consider switching them to "Follow active main exit".',
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: colorScheme.onSurface),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UncertainMigrationBanner extends StatelessWidget {
+  const _UncertainMigrationBanner({required this.report, required this.isZh});
+
+  final AppProxyMigrationReport report;
+  final bool isZh;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final count = report.uncertainRules.length;
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: colorScheme.warning.opacity15,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: colorScheme.warning.opacity30),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Row(
+          spacing: 12,
+          children: [
+            GlyphIcon(AppGlyphs.warning, size: 18, color: colorScheme.warning),
+            Expanded(
+              child: Text(
+                isZh
+                    ? '检测到 $count 条自定义配置中的非标准 PROCESS-PATH 规则，已保留在原配置私有规则中未自动迁移。'
+                    : '$count non-standard PROCESS-PATH rule(s) in custom profiles were preserved in private rules without automatic migration.',
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: colorScheme.onSurface),
+              ),
+            ),
           ],
         ),
       ),
@@ -502,6 +638,7 @@ class _AppProxyRow extends StatelessWidget {
   const _AppProxyRow({
     required this.entry,
     required this.availableGroups,
+    required this.resolvedMainExit,
     required this.isZh,
     required this.onModeSelected,
     this.onRemoveManual,
@@ -509,8 +646,14 @@ class _AppProxyRow extends StatelessWidget {
 
   final AppProxyEntry entry;
   final List<String> availableGroups;
+  final String resolvedMainExit;
   final bool isZh;
-  final void Function(AppProxyMode? mode, {String? proxyGroup}) onModeSelected;
+  final void Function(
+    AppProxyMode? mode, {
+    String? proxyGroup,
+    bool followActiveExit,
+  })
+  onModeSelected;
   final VoidCallback? onRemoveManual;
 
   @override
@@ -597,6 +740,14 @@ class _AppProxyRow extends StatelessWidget {
               onPressed: () => onModeSelected(null),
             ),
             PopupMenuItem(
+              label: isZh
+                  ? '跟随当前配置主出口 ($resolvedMainExit)'
+                  : 'Follow active main exit ($resolvedMainExit)',
+              checked: entry.mode == AppProxyMode.proxy && entry.isLogicalExit,
+              onPressed: () =>
+                  onModeSelected(AppProxyMode.proxy, followActiveExit: true),
+            ),
+            PopupMenuItem(
               label: 'DIRECT',
               checked: entry.mode == AppProxyMode.direct,
               onPressed: () => onModeSelected(AppProxyMode.direct),
@@ -606,20 +757,16 @@ class _AppProxyRow extends StatelessWidget {
               checked: entry.mode == AppProxyMode.block,
               onPressed: () => onModeSelected(AppProxyMode.block),
             ),
-            if (availableGroups.isEmpty)
-              PopupMenuItem(
-                label: isZh ? 'PROXY（无可用代理组）' : 'PROXY (No active group)',
-                onPressed: () => onModeSelected(AppProxyMode.proxy),
-              )
-            else
+            if (availableGroups.isNotEmpty)
               for (final group in availableGroups)
                 PopupMenuItem(
                   label: 'PROXY · $group',
                   checked:
                       entry.mode == AppProxyMode.proxy &&
+                      !entry.isLogicalExit &&
                       entry.targetGroup == group,
                   section: group == availableGroups.first
-                      ? PopupMenuSection(title: isZh ? '选择代理组' : 'Proxy Group')
+                      ? PopupMenuSection(title: isZh ? '指定代理组' : 'Proxy Group')
                       : null,
                   onPressed: () =>
                       onModeSelected(AppProxyMode.proxy, proxyGroup: group),
@@ -642,11 +789,15 @@ class _AppProxyRow extends StatelessWidget {
   String _modeLabel(AppProxyEntry entry, bool validGroup) {
     return switch (entry.mode) {
       AppProxyMode.proxy =>
-        validGroup
-            ? 'PROXY · ${entry.targetGroup}'
-            : (isZh
-                  ? '无效组: ${entry.targetGroup ?? ''}'
-                  : 'Invalid: ${entry.targetGroup ?? ''}'),
+        entry.isLogicalExit
+            ? (isZh
+                  ? '跟随主出口 ($resolvedMainExit)'
+                  : 'Main exit ($resolvedMainExit)')
+            : (validGroup
+                  ? 'PROXY · ${entry.targetGroup}'
+                  : (isZh
+                        ? '无效组: ${entry.targetGroup ?? ''}'
+                        : 'Invalid: ${entry.targetGroup ?? ''}')),
       AppProxyMode.direct => 'DIRECT',
       AppProxyMode.block => 'BLOCK',
       null => isZh ? '默认' : 'Default',

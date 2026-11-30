@@ -265,7 +265,7 @@ void main() {
     );
 
     test(
-      'restricts custom profiles to profile scope and ignores globalRules',
+      'allows both profile and global scopes for custom and normal profiles',
       () {
         const customProfile = Profile(
           id: 5,
@@ -281,6 +281,7 @@ void main() {
         expect(availableRuleScopes(null), const [ConnectionRuleScope.global]);
         expect(availableRuleScopes(customProfile), const [
           ConnectionRuleScope.profile,
+          ConnectionRuleScope.global,
         ]);
         expect(availableRuleScopes(normalProfile), const [
           ConnectionRuleScope.profile,

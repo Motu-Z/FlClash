@@ -31,6 +31,10 @@ class ConnectionRuleCandidate {
     ruleAction: action,
     content: content,
     noResolve: noResolve,
+    ruleTarget: action == RuleAction.PROCESS_PATH
+        ? appProxyLogicalExitTarget
+        : null,
+    customExit: action == RuleAction.PROCESS_PATH,
   );
 }
 
@@ -139,7 +143,7 @@ MatchedLocalRule? findMatchedLocalRule({
   required TrackerInfo trackerInfo,
   required List<Rule> profileRules,
   required List<Rule> globalRules,
-  required bool supportsGlobalRules,
+  bool supportsGlobalRules = true,
 }) {
   final action = _ruleActionFromTrackerName(trackerInfo.rule);
   final payload = trackerInfo.rulePayload.trim();
@@ -168,10 +172,18 @@ List<ConnectionRuleScope> availableRuleScopes(Profile? profile) {
   if (profile == null) {
     return const [ConnectionRuleScope.global];
   }
-  if (profile.type == ProfileType.custom) {
-    return const [ConnectionRuleScope.profile];
-  }
   return const [ConnectionRuleScope.profile, ConnectionRuleScope.global];
+}
+
+ConnectionRuleScope defaultRuleScopeForCandidate({
+  required ConnectionRuleCandidate candidate,
+  required List<ConnectionRuleScope> scopes,
+}) {
+  if (candidate.action == RuleAction.PROCESS_PATH &&
+      scopes.contains(ConnectionRuleScope.global)) {
+    return ConnectionRuleScope.global;
+  }
+  return scopes.first;
 }
 
 RuleConflictReport evaluateRuleConflicts({
@@ -179,7 +191,7 @@ RuleConflictReport evaluateRuleConflicts({
   required ConnectionRuleScope targetScope,
   required List<Rule> profileRules,
   required List<Rule> globalRules,
-  required bool supportsGlobalRules,
+  bool supportsGlobalRules = true,
   required Metadata metadata,
   required bool isZh,
   int? editingRuleId,
@@ -204,7 +216,8 @@ RuleConflictReport evaluateRuleConflicts({
     }
     if (rule.ruleAction == candidate.ruleAction &&
         normalizeRuleMatchContent(rule.ruleAction, rule.content ?? '') == key) {
-      if ((rule.ruleTarget ?? '').trim() == target) {
+      if ((rule.ruleTarget ?? '').trim() == target &&
+          rule.customExit == candidate.customExit) {
         isExactDuplicate = true;
       } else {
         sameConditionRule = rule;
@@ -241,7 +254,8 @@ RuleConflictReport evaluateRuleConflicts({
       if (rule.ruleAction == candidate.ruleAction &&
           normalizeRuleMatchContent(rule.ruleAction, rule.content ?? '') ==
               key &&
-          (rule.ruleTarget ?? '').trim() != target) {
+          ((rule.ruleTarget ?? '').trim() != target ||
+              rule.customExit != candidate.customExit)) {
         warnings.add(
           isZh
               ? '全局规则中存在同条件但不同目标的规则 (${rule.rawValue})，当前配置规则会优先生效并覆盖全局规则。'
@@ -270,7 +284,8 @@ RuleConflictReport evaluateRuleConflicts({
           rule.ruleAction == RuleAction.PROCESS_PATH &&
           normalizeWindowsExecutablePath(rule.content ?? '') ==
               normalizedProcess &&
-          (rule.ruleTarget ?? '').trim() != target,
+          ((rule.ruleTarget ?? '').trim() != target ||
+              rule.customExit != candidate.customExit),
       orElse: () => null,
     );
     if (shadowingProcessRule != null) {
@@ -313,13 +328,11 @@ Future<void> openConnectionRuleFlow(
   final isZh = Localizations.localeOf(context).languageCode == 'zh';
   final profile = ref.read(currentProfileProvider);
   final scopes = availableRuleScopes(profile);
-  final supportsGlobal = scopes.contains(ConnectionRuleScope.global);
+  const supportsGlobal = true;
   final profileRules = profile == null
       ? const <Rule>[]
       : await ref.read(profileRulesProvider(profile.id).future);
-  final globalRules = supportsGlobal
-      ? await ref.read(globalRulesProvider.future)
-      : const <Rule>[];
+  final globalRules = await ref.read(globalRulesProvider.future);
   if (!context.mounted) {
     return;
   }
@@ -358,7 +371,8 @@ Future<void> openConnectionRuleFlow(
 
   final exits = customExitsOf([
     ...profileRules,
-    if (supportsGlobal) ...globalRules,
+    ...globalRules,
+    if (initialRule.customExit) initialRule,
   ]);
 
   final edited = await showFormSheet<Rule>(
@@ -495,12 +509,16 @@ class _ConnectionRuleSetupSheet extends StatefulWidget {
 class _ConnectionRuleSetupSheetState extends State<_ConnectionRuleSetupSheet> {
   late ConnectionRuleCandidate _selectedCandidate;
   late ConnectionRuleScope _selectedScope;
+  bool _scopeManuallyChanged = false;
 
   @override
   void initState() {
     super.initState();
     _selectedCandidate = widget.candidates.first;
-    _selectedScope = widget.scopes.first;
+    _selectedScope = defaultRuleScopeForCandidate(
+      candidate: _selectedCandidate,
+      scopes: widget.scopes,
+    );
   }
 
   String _candidateLabel(ConnectionRuleCandidate candidate) {
@@ -542,6 +560,12 @@ class _ConnectionRuleSetupSheetState extends State<_ConnectionRuleSetupSheet> {
               onChanged: (value) {
                 setState(() {
                   _selectedCandidate = value;
+                  if (!_scopeManuallyChanged) {
+                    _selectedScope = defaultRuleScopeForCandidate(
+                      candidate: value,
+                      scopes: widget.scopes,
+                    );
+                  }
                 });
               },
             ),
@@ -554,8 +578,8 @@ class _ConnectionRuleSetupSheetState extends State<_ConnectionRuleSetupSheet> {
                             ? '仅对当前配置生效，优先级高于全局规则'
                             : 'Applies to this profile only; takes precedence over global rules')
                       : (widget.isZh
-                            ? '对所有标准订阅/文件配置生效'
-                            : 'Applies to all standard URL/file profiles'),
+                            ? '对所有配置生效（含自定义配置）'
+                            : 'Applies to all profiles (including custom)'),
                 ),
                 options: widget.scopes,
                 value: _selectedScope,
@@ -563,6 +587,7 @@ class _ConnectionRuleSetupSheetState extends State<_ConnectionRuleSetupSheet> {
                 onChanged: (value) {
                   setState(() {
                     _selectedScope = value;
+                    _scopeManuallyChanged = true;
                   });
                 },
               ),

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_api/rust_api.dart'
     show RunningProcessInfo, listRunningProcesses;
 
+import 'app_proxy_migration.dart';
 import 'app_proxy_models.dart';
 import 'app_proxy_rules.dart';
 
@@ -27,6 +28,7 @@ class AppProxyState {
     this.searchQuery = '',
     this.filter = AppProxyFilter.all,
     this.lastRefreshFailed = false,
+    this.migrationReport = const AppProxyMigrationReport.empty(),
   });
 
   final AsyncValue<List<RunningProcessInfo>> runningProcesses;
@@ -35,6 +37,7 @@ class AppProxyState {
   final String searchQuery;
   final AppProxyFilter filter;
   final bool lastRefreshFailed;
+  final AppProxyMigrationReport migrationReport;
 
   AppProxyState copyWith({
     AsyncValue<List<RunningProcessInfo>>? runningProcesses,
@@ -43,6 +46,7 @@ class AppProxyState {
     String? searchQuery,
     AppProxyFilter? filter,
     bool? lastRefreshFailed,
+    AppProxyMigrationReport? migrationReport,
   }) {
     return AppProxyState(
       runningProcesses: runningProcesses ?? this.runningProcesses,
@@ -51,15 +55,12 @@ class AppProxyState {
       searchQuery: searchQuery ?? this.searchQuery,
       filter: filter ?? this.filter,
       lastRefreshFailed: lastRefreshFailed ?? this.lastRefreshFailed,
+      migrationReport: migrationReport ?? this.migrationReport,
     );
   }
 }
 
 final appProxyActiveRulesProvider = Provider<AsyncValue<List<Rule>>>((ref) {
-  final profile = ref.watch(currentProfileProvider);
-  if (profile != null && profile.type == ProfileType.custom) {
-    return ref.watch(profileRulesProvider(profile.id));
-  }
   return ref.watch(globalRulesProvider);
 });
 
@@ -93,6 +94,7 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
     _inFlightRefresh = null;
     ref.listen(appProxyActiveRulesProvider, (_, _) {});
     unawaited(loadPersistedApps());
+    unawaited(migrateLegacyCustomRules());
     return const AppProxyState();
   }
 
@@ -138,6 +140,67 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
       if (ref.mounted) {
         await verifyOfflinePaths();
       }
+    });
+  }
+
+  Future<AppProxyMigrationReport> migrateLegacyCustomRules() {
+    return _enqueueRuleOp(() async {
+      if (!ref.mounted) {
+        return const AppProxyMigrationReport.empty();
+      }
+      final profiles = ref.read(profilesProvider);
+      final customProfiles = [
+        for (final profile in profiles)
+          if (profile.type == ProfileType.custom) profile,
+      ];
+      if (customProfiles.isEmpty) {
+        return const AppProxyMigrationReport.empty();
+      }
+
+      final globalRules = await ref.read(globalRulesProvider.future);
+      final customRulesMap = <int, ({String label, List<Rule> rules})>{};
+      for (final profile in customProfiles) {
+        if (!ref.mounted) {
+          return const AppProxyMigrationReport.empty();
+        }
+        final rules = await ref.read(profileRulesProvider(profile.id).future);
+        customRulesMap[profile.id] = (label: profile.label, rules: rules);
+      }
+      if (!ref.mounted) {
+        return const AppProxyMigrationReport.empty();
+      }
+
+      final plan = planAppProxyCustomMigration(
+        globalRules: globalRules,
+        customProfileRules: customRulesMap,
+      );
+
+      if (plan.rulesToPutGlobal.isNotEmpty) {
+        final globalNotifier = ref.read(globalRulesProvider.notifier);
+        for (final rule in plan.rulesToPutGlobal) {
+          globalNotifier.put(rule);
+        }
+      }
+
+      for (final MapEntry(key: profileId, value: ruleIds)
+          in plan.privateRuleIdsToDeleteByProfile.entries) {
+        if (ruleIds.isNotEmpty) {
+          ref.read(profileRulesProvider(profileId).notifier).delAll(ruleIds);
+        }
+      }
+
+      if (plan.report.hasChanges) {
+        final activeId = ref.read(currentProfileIdProvider);
+        if (activeId != null &&
+            plan.privateRuleIdsToDeleteByProfile.containsKey(activeId)) {
+          _notifyRulesChanged();
+        }
+      }
+
+      if (ref.mounted) {
+        state = state.copyWith(migrationReport: plan.report);
+      }
+      return plan.report;
     });
   }
 
@@ -284,15 +347,7 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
     });
   }
 
-  int? _customProfileId() {
-    final profile = ref.read(currentProfileProvider);
-    if (profile != null && profile.type == ProfileType.custom) {
-      return profile.id;
-    }
-    return null;
-  }
-
-  void _notifyCustomProfileRulesChanged() {
+  void _notifyRulesChanged() {
     if (ref.exists(setupActionProvider)) {
       ref
           .read(setupActionProvider.notifier)
@@ -304,6 +359,7 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
     required String executablePath,
     required AppProxyMode mode,
     String? proxyGroup,
+    bool followActiveExit = false,
   }) {
     return _enqueueRuleOp(() async {
       if (!ref.mounted) {
@@ -313,10 +369,7 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
           .read(groupsProvider)
           .map((group) => group.name)
           .toList();
-      final customId = _customProfileId();
-      final currentRules = customId != null
-          ? await ref.read(profileRulesProvider(customId).future)
-          : await ref.read(globalRulesProvider.future);
+      final currentRules = await ref.read(globalRulesProvider.future);
       if (!ref.mounted) {
         return;
       }
@@ -325,22 +378,15 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
         executablePath: executablePath,
         mode: mode,
         proxyGroup: proxyGroup,
+        followActiveExit: followActiveExit,
         availableGroups: availableGroups,
       );
-      if (customId != null) {
-        final notifier = ref.read(profileRulesProvider(customId).notifier);
-        if (duplicateIds.isNotEmpty) {
-          notifier.delAll(duplicateIds);
-        }
-        notifier.put(updatedRule);
-        _notifyCustomProfileRulesChanged();
-        return;
-      }
       final notifier = ref.read(globalRulesProvider.notifier);
       if (duplicateIds.isNotEmpty) {
         notifier.delAll(duplicateIds);
       }
       notifier.put(updatedRule);
+      _notifyRulesChanged();
     });
   }
 
@@ -349,10 +395,7 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
       if (!ref.mounted) {
         return;
       }
-      final customId = _customProfileId();
-      final currentRules = customId != null
-          ? await ref.read(profileRulesProvider(customId).future)
-          : await ref.read(globalRulesProvider.future);
+      final currentRules = await ref.read(globalRulesProvider.future);
       if (!ref.mounted) {
         return;
       }
@@ -363,12 +406,8 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
       if (ids.isEmpty) {
         return;
       }
-      if (customId != null) {
-        ref.read(profileRulesProvider(customId).notifier).delAll(ids);
-        _notifyCustomProfileRulesChanged();
-        return;
-      }
       ref.read(globalRulesProvider.notifier).delAll(ids);
+      _notifyRulesChanged();
     });
   }
 }

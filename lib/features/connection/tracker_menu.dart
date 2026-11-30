@@ -39,13 +39,10 @@ class TrackerMenuScope extends InheritedWidget {
 
 void watchConnectionRuleSources(WidgetRef ref) {
   final profile = ref.watch(currentProfileProvider);
-  if (profile == null) {
-    return;
+  if (profile != null) {
+    ref.watch(profileRulesProvider(profile.id));
   }
-  ref.watch(profileRulesProvider(profile.id));
-  if (availableRuleScopes(profile).contains(ConnectionRuleScope.global)) {
-    ref.watch(globalRulesProvider);
-  }
+  ref.watch(globalRulesProvider);
 }
 
 /// What the ⋯ at the head of a connection's detail offers.
@@ -67,20 +64,15 @@ List<PopupMenuItem> trackerDetailMenuItems(
     ref.read(patchClashConfigProvider).mitm,
   );
   final profile = ref.read(currentProfileProvider);
-  final supportsGlobal = availableRuleScopes(
-    profile,
-  ).contains(ConnectionRuleScope.global);
   final profileRules = profile == null
       ? const <Rule>[]
       : ref.read(profileRulesProvider(profile.id)).value ?? const <Rule>[];
-  final globalRules = supportsGlobal
-      ? ref.read(globalRulesProvider).value ?? const <Rule>[]
-      : const <Rule>[];
+  final globalRules = ref.read(globalRulesProvider).value ?? const <Rule>[];
   final matchedLocal = findMatchedLocalRule(
     trackerInfo: trackerInfo,
     profileRules: profileRules,
     globalRules: globalRules,
-    supportsGlobalRules: supportsGlobal,
+    supportsGlobalRules: true,
   );
   final close = TrackerMenuScope.of(context)?.close;
   final onClose = close == null ? null : () => close(trackerInfo);

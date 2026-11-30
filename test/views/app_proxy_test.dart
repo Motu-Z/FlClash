@@ -834,7 +834,7 @@ void main() {
     });
 
     test(
-      'routes custom profile app rules to profileRulesProvider, triggers reload, and enters YAML ahead of MATCH',
+      'routes custom profile app rules to globalRulesProvider, triggers reload, and enters YAML ahead of MATCH',
       () async {
         const customProfile = Profile(
           id: 42,
@@ -885,13 +885,15 @@ void main() {
         );
 
         expect(setupRecorder.debounceCount, 1);
-        expect(container.read(globalRulesProvider).value, isEmpty);
+        final globalRules =
+            container.read(globalRulesProvider).value ?? const <Rule>[];
         final customRules =
             container.read(profileRulesProvider(42)).value ?? const <Rule>[];
-        expect(customRules.length, 2);
-        expect(customRules.first.ruleAction, RuleAction.PROCESS_PATH);
-        expect(customRules.first.ruleTarget, 'HK-Node');
-        expect(container.read(appProxyActiveRulesProvider).value, customRules);
+        expect(customRules.map((r) => r.id), [5001]);
+        expect(globalRules.length, 1);
+        expect(globalRules.first.ruleAction, RuleAction.PROCESS_PATH);
+        expect(globalRules.first.ruleTarget, 'HK-Node');
+        expect(container.read(appProxyActiveRulesProvider).value, globalRules);
 
         final built = await makeRealProfileTask(
           MakeRealProfileState(
@@ -903,7 +905,7 @@ void main() {
             appendSystemDns: false,
             proxyGroups: const [],
             rules: customRules,
-            addedRules: const [],
+            addedRules: globalRules,
             defaultUA: 'FlClash-Test',
           ),
         );
@@ -918,6 +920,7 @@ void main() {
 
         await notifier.clearAppRule(r'C:\Apps\CustomApp\app.exe');
         expect(setupRecorder.debounceCount, 2);
+        expect(container.read(globalRulesProvider).value, isEmpty);
         expect(
           container.read(profileRulesProvider(42)).value?.map((r) => r.id),
           [5001],

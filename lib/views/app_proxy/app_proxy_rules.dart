@@ -4,17 +4,21 @@ import 'package:fl_clash/models/models.dart';
 
 import 'app_proxy_models.dart';
 
-String resolveAppRuleTarget({
+({String target, bool customExit}) resolveAppRuleSelection({
   required AppProxyMode mode,
   String? proxyGroup,
+  bool followActiveExit = false,
   required List<String> availableGroups,
 }) {
   switch (mode) {
     case AppProxyMode.direct:
-      return RuleTarget.DIRECT.value;
+      return (target: RuleTarget.DIRECT.value, customExit: false);
     case AppProxyMode.block:
-      return RuleTarget.REJECT.value;
+      return (target: RuleTarget.REJECT.value, customExit: false);
     case AppProxyMode.proxy:
+      if (followActiveExit) {
+        return (target: appProxyLogicalExitTarget, customExit: true);
+      }
       final selected = proxyGroup?.trim();
       if (availableGroups.isEmpty) {
         throw const MessageException('当前配置没有可用的代理组，请先加载或切换有效订阅');
@@ -22,13 +26,27 @@ String resolveAppRuleTarget({
       if (selected != null &&
           selected.isNotEmpty &&
           availableGroups.contains(selected)) {
-        return selected;
+        return (target: selected, customExit: false);
       }
       if (selected != null && selected.isNotEmpty) {
         throw MessageException('代理组 "$selected" 在当前配置中不存在');
       }
-      return availableGroups.first;
+      return (target: availableGroups.first, customExit: false);
   }
+}
+
+String resolveAppRuleTarget({
+  required AppProxyMode mode,
+  String? proxyGroup,
+  bool followActiveExit = false,
+  required List<String> availableGroups,
+}) {
+  return resolveAppRuleSelection(
+    mode: mode,
+    proxyGroup: proxyGroup,
+    followActiveExit: followActiveExit,
+    availableGroups: availableGroups,
+  ).target;
 }
 
 Rule buildAppProxyRule({
@@ -37,6 +55,7 @@ Rule buildAppProxyRule({
   required String executablePath,
   required AppProxyMode mode,
   String? proxyGroup,
+  bool followActiveExit = false,
   required List<String> availableGroups,
 }) {
   final cleanedPath = executablePath.trim();
@@ -46,16 +65,18 @@ Rule buildAppProxyRule({
   if (cleanedPath.contains(',')) {
     throw const MessageException('应用路径不能包含英文逗号 (,)，无法生成有效的 PROCESS-PATH 规则');
   }
-  final target = resolveAppRuleTarget(
+  final selection = resolveAppRuleSelection(
     mode: mode,
     proxyGroup: proxyGroup,
+    followActiveExit: followActiveExit,
     availableGroups: availableGroups,
   );
   return Rule(
     id: existingId ?? snowflake.id,
     ruleAction: RuleAction.PROCESS_PATH,
     content: cleanedPath,
-    ruleTarget: target,
+    ruleTarget: selection.target,
+    customExit: selection.customExit,
     order: existingOrder,
   );
 }
@@ -65,6 +86,7 @@ Rule buildAppProxyRule({
   required String executablePath,
   required AppProxyMode mode,
   String? proxyGroup,
+  bool followActiveExit = false,
   required List<String> availableGroups,
 }) {
   final normalizedTarget = normalizeWindowsExecutablePath(executablePath);
@@ -83,6 +105,7 @@ Rule buildAppProxyRule({
     executablePath: executablePath,
     mode: mode,
     proxyGroup: proxyGroup,
+    followActiveExit: followActiveExit,
     availableGroups: availableGroups,
   );
   return (updatedRule: updatedRule, duplicateIds: duplicateIds);
@@ -104,6 +127,9 @@ List<int> findAppRuleIds({
 
 bool hasValidProxyGroup(AppProxyEntry entry, List<String> availableGroups) {
   if (entry.mode != AppProxyMode.proxy) {
+    return true;
+  }
+  if (entry.isLogicalExit) {
     return true;
   }
   final group = entry.targetGroup;
