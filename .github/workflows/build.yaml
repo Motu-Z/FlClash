@@ -59,6 +59,13 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Print exact Dart format diff for tracker_rule_helper_test.dart
+        run: |
+          dart format test/features/connection/tracker_rule_helper_test.dart
+          echo "=== FORMAT DIFF START ==="
+          git diff -- test/features/connection/tracker_rule_helper_test.dart
+          echo "=== FORMAT DIFF END ==="
+
       - name: Check format
         run: dart format --output=none --set-exit-if-changed lib test tool plugins
 
