@@ -20,7 +20,8 @@ typedef PathExistsChecker = Future<bool> Function(String path);
 
 class AppProxyState {
   const AppProxyState({
-    this.runningProcesses = const AsyncValue<List<RunningProcessInfo>>.loading(),
+    this.runningProcesses =
+        const AsyncValue<List<RunningProcessInfo>>.loading(),
     this.manualPaths = const <String>[],
     this.missingPaths = const <String>{},
     this.searchQuery = '',

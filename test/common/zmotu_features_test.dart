@@ -24,47 +24,55 @@ void main() {
       AppProxyNotifier.checkPathExists = (_) async => true;
     });
 
-    test('skips overlapping background refresh and keeps valid list on failure', () async {
-      final firstCompleter = Completer<List<RunningProcessInfo>>();
-      var fetchCount = 0;
-      AppProxyNotifier.processFetcher = () {
-        fetchCount++;
-        if (fetchCount == 1) {
-          return firstCompleter.future;
-        }
-        throw StateError('enumerator temporary failure');
-      };
+    test(
+      'skips overlapping background refresh and keeps valid list on failure',
+      () async {
+        final firstCompleter = Completer<List<RunningProcessInfo>>();
+        var fetchCount = 0;
+        AppProxyNotifier.processFetcher = () {
+          fetchCount++;
+          if (fetchCount == 1) {
+            return firstCompleter.future;
+          }
+          throw StateError('enumerator temporary failure');
+        };
 
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final notifier = container.read(appProxyProvider.notifier);
-      notifier.setSearchQuery('chrome');
-      notifier.setFilter(AppProxyFilter.running);
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final notifier = container.read(appProxyProvider.notifier);
+        notifier.setSearchQuery('chrome');
+        notifier.setFilter(AppProxyFilter.running);
 
-      final firstRefresh = notifier.refreshProcesses();
-      final overlappedBackground = notifier.refreshProcesses(background: true);
-      await overlappedBackground;
-      expect(fetchCount, 1);
+        final firstRefresh = notifier.refreshProcesses();
+        final overlappedBackground = notifier.refreshProcesses(
+          background: true,
+        );
+        await overlappedBackground;
+        expect(fetchCount, 1);
 
-      firstCompleter.complete(const [
-        RunningProcessInfo(
-          pid: 1234,
-          name: 'chrome.exe',
-          executablePath: r'C:\Program Files\Google\Chrome\chrome.exe',
-        ),
-      ]);
-      await firstRefresh;
+        firstCompleter.complete(const [
+          RunningProcessInfo(
+            pid: 1234,
+            name: 'chrome.exe',
+            executablePath: r'C:\Program Files\Google\Chrome\chrome.exe',
+          ),
+        ]);
+        await firstRefresh;
 
-      expect(container.read(appProxyProvider).runningProcesses.value?.length, 1);
-      expect(container.read(appProxyProvider).lastRefreshFailed, isFalse);
+        expect(
+          container.read(appProxyProvider).runningProcesses.value?.length,
+          1,
+        );
+        expect(container.read(appProxyProvider).lastRefreshFailed, isFalse);
 
-      await notifier.refreshProcesses(background: true);
-      final afterFail = container.read(appProxyProvider);
-      expect(afterFail.lastRefreshFailed, isTrue);
-      expect(afterFail.runningProcesses.value?.length, 1);
-      expect(afterFail.searchQuery, 'chrome');
-      expect(afterFail.filter, AppProxyFilter.running);
-    });
+        await notifier.refreshProcesses(background: true);
+        final afterFail = container.read(appProxyProvider);
+        expect(afterFail.lastRefreshFailed, isTrue);
+        expect(afterFail.runningProcesses.value?.length, 1);
+        expect(afterFail.searchQuery, 'chrome');
+        expect(afterFail.filter, AppProxyFilter.running);
+      },
+    );
   });
 
   group('Windows TUN virtual adapter name validation and config output', () {
@@ -78,7 +86,17 @@ void main() {
         ),
         isNotNull,
       );
-      for (final bad in [r'a\b', 'a/b', 'a:b', 'a*b', 'a?b', 'a"b', 'a<b', 'a>b', 'a|b']) {
+      for (final bad in [
+        r'a\b',
+        'a/b',
+        'a:b',
+        'a*b',
+        'a?b',
+        'a"b',
+        'a<b',
+        'a>b',
+        'a|b',
+      ]) {
         expect(
           validateWindowsTunDeviceName(bad, isZh: false),
           isNotNull,

@@ -43,7 +43,9 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
     if (state == AppLifecycleState.resumed) {
       if (_isCurrentRoute) {
         unawaited(
-          ref.read(appProxyProvider.notifier).refreshProcesses(background: true),
+          ref
+              .read(appProxyProvider.notifier)
+              .refreshProcesses(background: true),
         );
         _startAutoRefresh();
       }
@@ -198,7 +200,8 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                     isZh: isZh,
                     onEnableTun: _handleEnableTun,
                   ),
-                  if (state.runningProcesses.hasError || state.lastRefreshFailed)
+                  if (state.runningProcesses.hasError ||
+                      state.lastRefreshFailed)
                     _ProcessErrorBanner(
                       isZh: isZh,
                       onRetry: () => ref

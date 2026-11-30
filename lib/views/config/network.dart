@@ -243,12 +243,11 @@ class TunDeviceItem extends ConsumerWidget {
       title: (_) => isZh ? '虚拟网卡名称' : 'Virtual Adapter Name',
       maxLength: maxWindowsTunDeviceNameLength,
       normalize: (value) => value.trim(),
-      validator: (value, _) =>
-          validateWindowsTunDeviceName(value, isZh: isZh),
+      validator: (value, _) => validateWindowsTunDeviceName(value, isZh: isZh),
       selector: patchClashConfigProvider.select((state) => state.tun.device),
       onChanged: (ref, value) {
         final tunEnabled = ref.read(patchClashConfigProvider).tun.enable;
-        _tunWriter(
+        _tunWriter<String>(
           (state, next) => state.copyWith.tun(device: next),
         )(ref, value);
         if (tunEnabled) {

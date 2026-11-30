@@ -416,4 +416,256 @@ void main() {
       },
     );
   });
+
+  group('Default routing preservation and regression scenarios', () {
+    const subscriptionRules = <String>[
+      'DOMAIN-SUFFIX,bing.com,DIRECT',
+      'DOMAIN-SUFFIX,gemini.google.com,NodeGroup',
+      'GEOSITE,google,NodeGroup',
+      'RULE-SET,cn_domains,DIRECT',
+      'IP-CIDR,192.168.0.0/16,DIRECT,no-resolve',
+      'MATCH,NodeGroup',
+    ];
+
+    Map<String, dynamic> buildSubscriptionRawConfig() => <String, dynamic>{
+      'proxies': const [
+        <String, dynamic>{
+          'name': 'HK-01',
+          'type': 'ss',
+          'server': '1.1.1.1',
+          'port': 443,
+        },
+      ],
+      'proxy-groups': const [
+        <String, dynamic>{
+          'name': 'NodeGroup',
+          'type': 'select',
+          'proxies': ['HK-01'],
+        },
+      ],
+      'rule-providers': const <String, dynamic>{
+        'cn_domains': <String, dynamic>{
+          'type': 'http',
+          'behavior': 'domain',
+          'url': 'https://example.com/cn.yaml',
+          'interval': 86400,
+        },
+      },
+      'rules': List<String>.from(subscriptionRules),
+    };
+
+    test(
+      'preserves exact subscription rules, rule-providers, and MATCH when no app rules are set',
+      () async {
+        final result = await makeRealProfileTask(
+          MakeRealProfileState(
+            profilesPath: '/profiles',
+            profileId: 1,
+            rawConfig: buildSubscriptionRawConfig(),
+            realPatchConfig: const PatchClashConfig(),
+            appendSystemDns: false,
+            proxyGroups: const [],
+            rules: const [],
+            addedRules: const [],
+            defaultUA: 'FlClash-Test',
+          ),
+        );
+        final config = loadYaml(result.yaml) as YamlMap;
+        final rules = (config['rules'] as YamlList).cast<String>().toList();
+
+        expect(rules, subscriptionRules);
+        expect(config['find-process-mode'], 'strict');
+        expect(
+          (config['rule-providers'] as YamlMap).containsKey('cn_domains'),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'isolates single PROCESS-PATH rule (PROXY/DIRECT/BLOCK) and restores baseline on Default',
+      () async {
+        const gamePath = r'C:\Games\Demo\demo.exe';
+        const groups = ['NodeGroup', 'BackupGroup'];
+
+        final proxyRule = buildAppProxyRule(
+          existingId: 9101,
+          executablePath: gamePath,
+          mode: AppProxyMode.proxy,
+          proxyGroup: 'BackupGroup',
+          availableGroups: groups,
+        );
+        final proxyConfig = await makeRealProfileTask(
+          MakeRealProfileState(
+            profilesPath: '/profiles',
+            profileId: 1,
+            rawConfig: buildSubscriptionRawConfig(),
+            realPatchConfig: const PatchClashConfig(),
+            appendSystemDns: false,
+            proxyGroups: const [],
+            rules: const [],
+            addedRules: [proxyRule],
+            defaultUA: 'FlClash-Test',
+          ),
+        );
+        final proxyRules =
+            ((loadYaml(proxyConfig.yaml) as YamlMap)['rules'] as YamlList)
+                .cast<String>()
+                .toList();
+        expect(proxyRules, [
+          'PROCESS-PATH,$gamePath,BackupGroup',
+          ...subscriptionRules,
+        ]);
+
+        final switched = prepareAppRuleUpsert(
+          currentRules: [proxyRule],
+          executablePath: gamePath,
+          mode: AppProxyMode.block,
+          availableGroups: groups,
+        );
+        final blockConfig = await makeRealProfileTask(
+          MakeRealProfileState(
+            profilesPath: '/profiles',
+            profileId: 1,
+            rawConfig: buildSubscriptionRawConfig(),
+            realPatchConfig: const PatchClashConfig(),
+            appendSystemDns: false,
+            proxyGroups: const [],
+            rules: const [],
+            addedRules: [switched.updatedRule],
+            defaultUA: 'FlClash-Test',
+          ),
+        );
+        final blockRules =
+            ((loadYaml(blockConfig.yaml) as YamlMap)['rules'] as YamlList)
+                .cast<String>()
+                .toList();
+        expect(blockRules, [
+          'PROCESS-PATH,$gamePath,REJECT',
+          ...subscriptionRules,
+        ]);
+
+        final clearedIds = findAppRuleIds(
+          currentRules: [switched.updatedRule],
+          executablePath: gamePath,
+        );
+        expect(clearedIds, [9101]);
+
+        final defaultConfig = await makeRealProfileTask(
+          MakeRealProfileState(
+            profilesPath: '/profiles',
+            profileId: 1,
+            rawConfig: buildSubscriptionRawConfig(),
+            realPatchConfig: const PatchClashConfig(),
+            appendSystemDns: false,
+            proxyGroups: const [],
+            rules: const [],
+            addedRules: const [],
+            defaultUA: 'FlClash-Test',
+          ),
+        );
+        final defaultRules =
+            ((loadYaml(defaultConfig.yaml) as YamlMap)['rules'] as YamlList)
+                .cast<String>()
+                .toList();
+        expect(defaultRules, subscriptionRules);
+      },
+    );
+
+    test(
+      'demonstrates browser PROCESS-PATH rule precedes domain rules (Bing/Gemini) in generated config',
+      () async {
+        final browserRule = buildAppProxyRule(
+          existingId: 9102,
+          executablePath:
+              r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
+          mode: AppProxyMode.direct,
+          availableGroups: const ['NodeGroup'],
+        );
+        final result = await makeRealProfileTask(
+          MakeRealProfileState(
+            profilesPath: '/profiles',
+            profileId: 1,
+            rawConfig: buildSubscriptionRawConfig(),
+            realPatchConfig: const PatchClashConfig(),
+            appendSystemDns: false,
+            proxyGroups: const [],
+            rules: const [],
+            addedRules: [browserRule],
+            defaultUA: 'FlClash-Test',
+          ),
+        );
+        final rules =
+            ((loadYaml(result.yaml) as YamlMap)['rules'] as YamlList)
+                .cast<String>()
+                .toList();
+
+        expect(
+          rules.indexOf(
+            r'PROCESS-PATH,'
+            r'C:\Program Files\Microsoft\Edge\Application\msedge.exe,'
+            'DIRECT',
+          ),
+          0,
+        );
+        expect(rules.indexOf('DOMAIN-SUFFIX,bing.com,DIRECT'), 1);
+        expect(rules.indexOf('DOMAIN-SUFFIX,gemini.google.com,NodeGroup'), 2);
+      },
+    );
+
+    test(
+      'preserves custom profile rules directly without injecting global addedRules',
+      () async {
+        const customRules = [
+          Rule(
+            id: 3001,
+            ruleAction: RuleAction.DOMAIN_SUFFIX,
+            content: 'bing.com',
+            ruleTarget: 'DIRECT',
+          ),
+          Rule(
+            id: 3002,
+            ruleAction: RuleAction.DOMAIN_SUFFIX,
+            content: 'gemini.google.com',
+            ruleTarget: 'NodeGroup',
+          ),
+          Rule(
+            id: 3003,
+            ruleAction: RuleAction.MATCH,
+            ruleTarget: 'NodeGroup',
+          ),
+        ];
+        final ignoredGlobalRule = buildAppProxyRule(
+          existingId: 9103,
+          executablePath: r'C:\Apps\Other\other.exe',
+          mode: AppProxyMode.block,
+          availableGroups: const ['NodeGroup'],
+        );
+
+        final result = await makeRealProfileTask(
+          MakeRealProfileState(
+            profilesPath: '/profiles',
+            profileId: 2,
+            rawConfig: const <String, dynamic>{},
+            realPatchConfig: const PatchClashConfig(),
+            appendSystemDns: false,
+            proxyGroups: const [],
+            rules: customRules,
+            addedRules: [ignoredGlobalRule],
+            defaultUA: 'FlClash-Test',
+          ),
+        );
+        final rules =
+            ((loadYaml(result.yaml) as YamlMap)['rules'] as YamlList)
+                .cast<String>()
+                .toList();
+
+        expect(rules, [
+          'DOMAIN-SUFFIX,bing.com,DIRECT',
+          'DOMAIN-SUFFIX,gemini.google.com,NodeGroup',
+          'MATCH,NodeGroup',
+        ]);
+      },
+    );
+  });
 }
