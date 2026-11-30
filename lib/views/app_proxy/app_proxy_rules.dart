@@ -17,7 +17,7 @@ String resolveAppRuleTarget({
     case AppProxyMode.proxy:
       final selected = proxyGroup?.trim();
       if (availableGroups.isEmpty) {
-        throw MessageException('当前配置没有可用的代理组，请先加载或切换有效订阅');
+        throw const MessageException('当前配置没有可用的代理组，请先加载或切换有效订阅');
       }
       if (selected != null &&
           selected.isNotEmpty &&
@@ -41,10 +41,10 @@ Rule buildAppProxyRule({
 }) {
   final cleanedPath = executablePath.trim();
   if (cleanedPath.isEmpty) {
-    throw MessageException('应用路径不能为空');
+    throw const MessageException('应用路径不能为空');
   }
   if (cleanedPath.contains(',')) {
-    throw MessageException('应用路径不能包含英文逗号 (,)，无法生成有效的 PROCESS-PATH 规则');
+    throw const MessageException('应用路径不能包含英文逗号 (,)，无法生成有效的 PROCESS-PATH 规则');
   }
   final target = resolveAppRuleTarget(
     mode: mode,
