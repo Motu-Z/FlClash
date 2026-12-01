@@ -40,11 +40,7 @@ Future<void> _writeRelease(String directory) async {
       outputDirectory: directory,
     );
     for (final target in package.defaultTargets[os]!) {
-      final plan = package.planTarget(
-        context,
-        target,
-        androidArches: const [],
-      );
+      final plan = package.planTarget(context, target, androidArches: const []);
       for (final artifact in plan.artifacts) {
         File(
           context.outputPath(artifact.name),
