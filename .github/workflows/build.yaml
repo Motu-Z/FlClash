@@ -324,6 +324,7 @@ jobs:
       FORK_RELEASE: ${{ contains(inputs.tag || github.ref_name, '-ZMotu.') }}
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - platform: android
