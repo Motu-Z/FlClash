@@ -1,14 +1,13 @@
 name: 问题反馈 / Bug report
-description: FlClash 出错、闪退或不能正常代理 / FlClash fails, crashes or does not proxy as it should
+description: FlClash Windows 修改版出错、闪退或不能正常代理 / FlClash Windows fork fails, crashes or does not proxy as it should
 title: "[BUG] "
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        这些不在本仓库处理 / Not handled here:
-        - 使用方法、机场或节点的问题，请到 Telegram 群交流 / Usage, subscription-provider and node problems: ask in the Telegram group.
-        - 手机系统或安全软件拦截安装、报毒、停掉 VPN，FlClash 无法改变 / A phone's system or security app blocking the install, flagging it or stopping the VPN is outside FlClash's control.
+        本仓库仅维护 Windows x64 / ARM64 桌面修改版（基于 `chen08209/FlClash`）。/ This repository only maintains the Windows x64 / ARM64 desktop fork (based on `chen08209/FlClash`).
+        - 节点、订阅或机场本身的问题不在本仓库处理。/ Subscription-provider and node problems are not handled here.
 
         缺项的 issue 会被标记 `needs-info`，7 天内未补全会被关闭。/ An incomplete issue is labelled `needs-info` and closed after 7 days.
   - type: input
@@ -16,9 +15,9 @@ body:
     attributes:
       label: 版本 / Version
       description: >-
-        工具 → 关于，图标下方的版本号，如 `v0.9.3` 或 `v0.9.5-pre.1`；不要写“最新版”。/
-        Tools → About, the version under the icon, such as `v0.9.3` or `v0.9.5-pre.1`; not "latest".
-      placeholder: v0.9.3
+        工具 → 关于，图标下方的版本号，如 `0.9.5 · M.3` 或 `v0.9.5-M.3`；不要写“最新版”。/
+        Tools → About, the version under the icon, such as `0.9.5 · M.3` or `v0.9.5-M.3`; not "latest".
+      placeholder: v0.9.5-M.3
     validations:
       required: true
   - type: input
@@ -26,33 +25,20 @@ body:
     attributes:
       label: 最后正常的版本 / Last version that worked
       description: 升级后才出现的问题，填此前正常的版本；不知道就留空。/ For a problem that started after an update, the version before it; leave empty if unknown.
-      placeholder: v0.9.2
+      placeholder: v0.9.5-ZMotu.3
   - type: dropdown
     id: package
     attributes:
       label: 安装包 / Package
       description: >-
-        从 Releases 下载的文件名里有架构，如 `FlClash-0.9.4-windows-amd64-setup.exe`。/
-        The file name from Releases carries the architecture, such as `FlClash-0.9.4-windows-amd64-setup.exe`.
+        从 Releases 下载的文件名里有架构，如 `FlClash-0.9.5-windows-amd64-setup.exe`。/
+        The file name from Releases carries the architecture, such as `FlClash-0.9.5-windows-amd64-setup.exe`.
       options:
-        - Android APK arm64
-        - Android APK armv7
-        - Android APK amd64
-        - Android F-Droid
         - Windows amd64 安装版 / installer (setup.exe)
         - Windows amd64 便携版 / portable (zip)
         - Windows arm64 安装版 / installer (setup.exe)
         - Windows arm64 便携版 / portable (zip)
-        - macOS Apple 芯片 / Apple silicon (arm64 dmg)
-        - macOS Intel (amd64 dmg)
-        - macOS Homebrew
-        - Linux amd64 deb
-        - Linux amd64 rpm
-        - Linux amd64 AppImage
-        - Linux arm64 deb
-        - Linux arm64 rpm
-        - Linux arm64 AppImage
-        - 其他：第三方打包或自行编译 / Other packaging or a self-built copy
+        - 其他：自行编译 / Other self-built copy
     validations:
       required: true
   - type: input
@@ -60,9 +46,9 @@ body:
     attributes:
       label: 系统及版本 / OS and version
       description: >-
-        Android 写系统版本和机型；Linux 另写发行版、桌面环境和 X11 或 Wayland。/
-        Android: OS version and phone model. Linux: also the distribution, desktop environment and X11 or Wayland.
-      placeholder: Android 16, Pixel 9 / Windows 11 24H2 / macOS 26.1 / Fedora 45, KDE Plasma 6.5, Wayland
+        请填写 Windows 版本和架构，例如 `Windows 11 24H2 (x64)` 或 `Windows 11 (ARM64)`。/
+        Specify your Windows version and architecture, e.g. `Windows 11 24H2 (x64)` or `Windows 11 (ARM64)`.
+      placeholder: Windows 11 24H2 (x64)
     validations:
       required: true
   - type: dropdown
@@ -70,14 +56,12 @@ body:
     attributes:
       label: 运行方式 / How traffic is taken over
       description: >-
-        仪表盘上打开的开关，可多选。Android 是“VPN”；桌面在“网络接管”卡片里，是“系统代理”和“虚拟网卡”。/
-        The switches that are on in the Dashboard; pick all that apply. Android has "VPN"; on desktop the "Traffic
-        takeover" card has "System proxy" and "TUN".
+        仪表盘“网络接管”卡片中打开的开关，可多选。/
+        The switches that are on in the Dashboard "Traffic takeover" card; pick all that apply.
       multiple: true
       options:
-        - VPN（Android）
-        - 系统代理 / System proxy（桌面 / desktop）
-        - 虚拟网卡 / TUN（桌面 / desktop）
+        - 系统代理 / System proxy
+        - 虚拟网卡 / TUN
         - 都没开，只用代理端口 / None, only the proxy port
     validations:
       required: true
@@ -91,9 +75,10 @@ body:
         - 连接：打不开网站、断流、速度 / Connections, dropouts, speed
         - 订阅或配置的导入、更新 / Importing or updating a profile
         - DNS
-        - VPN、虚拟网卡或系统代理开不了、关不掉 / VPN, TUN or system proxy will not turn on or off
+        - 虚拟网卡、系统代理或 Helper 服务 / TUN, system proxy or Helper service
+        - 应用代理 / App Proxy
         - 规则与分流 / Rules and routing
-        - CPU、内存或耗电 / CPU, memory or battery
+        - CPU、内存占用 / CPU or memory usage
         - 备份与恢复 / Backup and restore
         - 其他 / Other
     validations:
@@ -112,7 +97,7 @@ body:
     id: steps
     attributes:
       label: 复现步骤 / Steps to reproduce
-      description: 从打开 FlClash 开始，按顺序写每一步点了哪里。/ From opening FlClash, each step in order and what you tapped or clicked.
+      description: 从打开 FlClash 开始，按顺序写每一步点了哪里。/ From opening FlClash, each step in order and what you clicked.
       placeholder: |
         1. 在“配置”页导入订阅 / Import a subscription on the Profiles page
         2. 在仪表盘打开“虚拟网卡” / Turn on TUN in the Dashboard
@@ -141,7 +126,7 @@ body:
         2. 复现一次问题。/ Reproduce the problem once.
         3. 打开“工具”页顶部的“日志”，点右上角“导出日志”，用文本编辑器打开导出的文件，把问题前后的部分粘贴在这里。/ Open "Logs" at the top of "Tools", press "Export logs" at the top right, open the file in a text editor and paste the part around the problem here.
 
-        不要贴截图；粘贴前删掉节点域名和 IP。Android 闪退后日志为空时，贴 `adb logcat -b crash -d` 的输出。/ No screenshots; remove node domains and IP addresses first. When Android crashes and the log is empty, paste the output of `adb logcat -b crash -d`.
+        不要贴截图；粘贴前删掉节点域名和 IP。/ No screenshots; remove node domains and IP addresses first.
       render: text
     validations:
       required: true
@@ -150,9 +135,9 @@ body:
     attributes:
       label: 相关配置 / Relevant configuration
       description: >-
-        可选。“配置”页长按（桌面右键）配置 → 更多 → 运行时配置，只复制和问题有关的部分（某个节点、策略组、规则或 dns），把 server、password、uuid
+        可选。“配置”页右键配置 → 更多 → 运行时配置，只复制和问题有关的部分（某个节点、策略组、规则或 dns），把 server、password、uuid
         和订阅地址改成 `xxx`。/
-        Optional. On the Profiles page, long-press (right-click on desktop) the profile → More → Runtime config; copy only
+        Optional. On the Profiles page, right-click the profile → More → Runtime config; copy only
         the part involved (a node, a proxy group, a rule or dns), with server, password, uuid and subscription URLs
         replaced by `xxx`.
       render: yaml

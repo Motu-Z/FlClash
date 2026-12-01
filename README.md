@@ -1,6 +1,6 @@
-# FlClash — ZMotu Modified
+# FlClash (Windows Fork)
 
-A Windows-focused fork of [FlClash](https://github.com/chen08209/FlClash) (`Motu-Z/FlClash`). The Mihomo core, subscription handling, TUN mode and database schema stay as upstream; the changes below are additive and limited to desktop use.
+A Windows-focused desktop fork of [chen08209/FlClash](https://github.com/chen08209/FlClash) (`Motu-Z/FlClash`). Official support and prebuilt releases in this repository target **Windows x64** and **Windows ARM64** only. The Mihomo core, subscription handling, TUN mode, and database schema stay aligned with upstream; the changes below are additive and limited to Windows desktop use.
 
 [English](README.md) · [简体中文](README_zh_CN.md)
 
@@ -9,7 +9,7 @@ A Windows-focused fork of [FlClash](https://github.com/chen08209/FlClash) (`Motu
 - **App Proxy page (Windows)**: under Tools → App Proxy. Lists running processes with PID, name, icon and full EXE path, merges processes that share a path, keeps same-named processes on different paths apart, lets you browse for an EXE that is not running and remember it, and warns when a remembered path no longer exists. Each app gets a `PROCESS-PATH` rule with a target of Default, a proxy group, DIRECT or BLOCK.
 - **Live app list**: the page scans once on open, then every 5 seconds while it is visible. The timer stops when the page is hidden or the app is suspended and resumes with an immediate scan. Scans never overlap; a failed scan keeps the last good list and leaves the search text and filter untouched.
 - **Custom TUN device name (Windows)**: a new field under Network → TUN that feeds Mihomo's `tun.device`. Names are validated for Windows adapter limits before they are saved.
-- **Fork identity**: the About page shows `vX.Y.Z-ZMotu.N` next to a `ZMotu Modified` badge.
+- **Simplified About page**: displays the version as `0.9.5 · M.3` without extra edition badges or contributor cards, and links directly to `Motu-Z/FlClash` and the upstream Core source.
 
 ## Core lifecycle and stop path (Windows desktop)
 
@@ -30,22 +30,23 @@ Stopping the Core used to send a kill and treat the request itself as success. I
 
 ## Versioning
 
-The numeric version always mirrors the upstream release it is based on. The fork appends its own revision:
+The numeric version always mirrors the upstream release it is based on. This fork appends its own revision suffix:
 
 ```
-v0.9.5-ZMotu.3
-│      │     └── zmotuRevision in lib/common/constant.dart
-│      └──────── fork marker
-└─────────────── upstream version
+v0.9.5-M.3
+│      │ └── zmotuRevision in lib/common/constant.dart
+│      └──── fork marker (legacy vX.Y.Z-ZMotu.N tags remain supported)
+└─────────── upstream version
 ```
 
-- `zmotuRevision` is bumped for each fork release. A build tagged `vX.Y.Z-ZMotu.N` shows exactly that tag; an untagged local build shows `vX.Y.Z-ZMotu.<zmotuRevision>`.
-- Releases are cut by pushing the tag `vX.Y.Z-ZMotu.N`, or by running the `build` workflow manually with `release` checked and the same tag in `tag`.
-- The fork's own releases are marked Latest on this repository. Software updates are checked against `Motu-Z/FlClash`, not upstream.
+- `zmotuRevision` is bumped for each fork release. A build tagged `vX.Y.Z-M.N` (or legacy `vX.Y.Z-ZMotu.N`) shows that exact tag; an untagged local build shows `vX.Y.Z-M.<zmotuRevision>`.
+- Releases are cut by pushing the tag `vX.Y.Z-M.N`, or by running the `build` workflow manually with `release` checked and the same tag in `tag`.
+- Version comparison treats `-M.N` and `-ZMotu.N` as the same precedence tier so existing `v0.9.5-ZMotu.3` installs can update cleanly to `v0.9.5-M.4` and newer releases.
+- The fork's own releases are marked Latest on `Motu-Z/FlClash`. In-app update checks query `Motu-Z/FlClash`, not upstream.
 
 ## Install
 
-Windows 10 or later, x64 or ARM64: take the installer (`.exe`) or the portable `.zip` from [Releases](https://github.com/Motu-Z/FlClash/releases).
+Windows 10 or later (x64 or ARM64): download the installer (`.exe`) or the portable `.zip` from [Releases](https://github.com/Motu-Z/FlClash/releases).
 
 ## Build from source
 
@@ -58,8 +59,9 @@ Building the Core and the Rust helper needs Go, Rust and the platform toolchains
 
 ## Changelog
 
-`CHANGELOG.md` and `changelog.json` are generated from commit messages by `tool/changelog.dart` and describe the upstream releases this fork is based on. Fork entries are rendered at release time from the fork's own commits; run `dart run tool/changelog.dart build --unreleased` to see them locally.
+- [CHANGELOG_ZMOTU.md](CHANGELOG_ZMOTU.md) tracks changes specific to this fork and feeds the GitHub Release notes via `dart run tool/changelog.dart fork-notes --tag <TAG>`.
+- [CHANGELOG.md](CHANGELOG.md) and `changelog.json` preserve the upstream `chen08209/FlClash` release history.
 
 ## License
 
-GPL-3.0, inherited from upstream. This is an unofficial build; all upstream copyright notices and third-party attributions are kept as they are.
+GPL-3.0, inherited from upstream [chen08209/FlClash](https://github.com/chen08209/FlClash). All upstream copyright notices and third-party attributions are kept intact.
