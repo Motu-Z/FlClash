@@ -79,3 +79,17 @@ devtools_options.yaml
 .fvm/
 .fvmrc
 /coverage/lcov.info
+
+# Local AI agent and editor tooling - keep on disk, never publish
+/AGENTS.md
+/.agents/
+/.claude/
+/.codegraph/
+/.codex/
+/.gemini/
+/.mcp.json
+/.run/
+/.zed/
+/.workbuddy-ai/
+/.workbuddy/
+/plugins/rust_api/CLAUDE.md
