@@ -327,7 +327,8 @@ jobs:
 
       - name: Setup
         # `dart run` first runs every build hook for this runner, the Go core included; the packager builds the Windows binaries for the target itself.
-        run: dart tool/package.dart ${{ matrix.platform }} ${{ env.IS_STABLE == 'true' && '--env stable' || '' }} -v
+        # A fork tag is a release of its own, even though SemVer reads its `-M.N` suffix as a prerelease.
+        run: dart tool/package.dart ${{ matrix.platform }} ${{ (env.IS_STABLE == 'true' || env.FORK_RELEASE == 'true') && '--env stable' || '' }} -v
 
       - name: Upload
         uses: actions/upload-artifact@v4
