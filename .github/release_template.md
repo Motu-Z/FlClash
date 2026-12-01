@@ -1,37 +1,20 @@
-<div align=center>
+# FlClash TAG
 
-[![Release Downloads](https://img.shields.io/github/downloads/chen08209/FlClash/TAG/total?style=flat-square&logo=github)](https://img.shields.io/github/downloads/chen08209/FlClash/TAG/)
+基于 FlClash VERSION 的 Windows 修改版。
 
-</div>
+## 本版本更新
 
-**Download based on your OS:**
+- **按应用代理**：可针对 EXE 路径设置默认策略、指定代理组、直连或阻止；也可以添加当前未运行的程序。
+- **自定义 TUN 网卡名称**：可在「网络 → TUN」中设置 Windows 虚拟网卡名称。
+- **Core 停止流程优化**：先通过 IPC 请求 Core 正常退出并等待确认，超时后才强制结束。强制结束时不保证 TUN、路由与 WFP 状态完成清理；真实设备 A/B 验证尚未完成。
 
-<div align=left>
-<table>
-    <thead align=left>
-        <tr>
-            <th>OS</th>
-            <th>Download</th>
-        </tr>
-    </thead>
-    <tbody align=left>
-        <tr>
-            <td>Windows</td>
-            <td>
-                <a href="https://github.com/chen08209/FlClash/releases/download/TAG/FlClash-VERSION-windows-amd64-setup.exe"><img src="https://img.shields.io/badge/Setup-x64-2d7d9a.svg?logo=windows"></a><br>
-                <a href="https://github.com/chen08209/FlClash/releases/download/TAG/FlClash-VERSION-windows-amd64-portable.zip"><img src="https://img.shields.io/badge/Portable-x64-67b7d1.svg?logo=windows"></a><br>
-                <a href="https://github.com/chen08209/FlClash/releases/download/TAG/FlClash-VERSION-windows-arm64-setup.exe"><img src="https://img.shields.io/badge/Setup-ARM64-2d7d9a.svg?logo=windows"></a><br>
-                <a href="https://github.com/chen08209/FlClash/releases/download/TAG/FlClash-VERSION-windows-arm64-portable.zip"><img src="https://img.shields.io/badge/Portable-ARM64-67b7d1.svg?logo=windows"></a>
-            </td>
-        </tr>
-    </tbody>
-</table>
+## 下载
 
+Windows 10 或更高版本。
 
-</div>
+| 架构 | 安装版 | 便携版 |
+|---|---|---|
+| x64 | [下载 .exe](https://github.com/REPOSITORY/releases/download/TAG/FlClash-VERSION-windows-amd64-setup.exe) | [下载 .zip](https://github.com/REPOSITORY/releases/download/TAG/FlClash-VERSION-windows-amd64-portable.zip) |
+| ARM64 | [下载 .exe](https://github.com/REPOSITORY/releases/download/TAG/FlClash-VERSION-windows-arm64-setup.exe) | [下载 .zip](https://github.com/REPOSITORY/releases/download/TAG/FlClash-VERSION-windows-arm64-portable.zip) |
 
-<div dir="ltr">
-
-**List of all changes:** [ChangeLog](https://github.com/chen08209/FlClash/blob/main/CHANGELOG.md)
-
-</div>
+[SHA-256 校验文件](https://github.com/REPOSITORY/releases/download/TAG/FlClash-TAG-SHA256SUMS) · [更新清单](https://github.com/REPOSITORY/releases/download/TAG/manifest.json)
