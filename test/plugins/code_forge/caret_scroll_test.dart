@@ -71,7 +71,7 @@ void main() {
     await pumpEditor(tester, controller, size: const Size(400, 300));
     await focusEditor(tester);
     controller.selection = const TextSelection.collapsed(offset: 0);
-    await settle(tester, 2);
+    await settle(tester, 1);
     final horizontal = tester
         .widget<RawScrollbar>(find.byType(RawScrollbar))
         .controller!;
@@ -84,7 +84,7 @@ void main() {
         'selectionExtent': 80,
       },
     ]);
-    await settle(tester, 2);
+    await settle(tester, 1);
 
     expect(controller.selection, const TextSelection.collapsed(offset: 80));
     final caretX = _gutterWidth + 80 * _glyphWidth - horizontal.offset;
@@ -98,7 +98,7 @@ void main() {
     await pumpEditor(tester, controller, size: const Size(400, 300));
     await focusEditor(tester);
     controller.selection = const TextSelection.collapsed(offset: 2);
-    await settle(tester, 2);
+    await settle(tester, 1);
     final horizontal = tester
         .widget<RawScrollbar>(find.byType(RawScrollbar))
         .controller!;
@@ -134,7 +134,12 @@ void main() {
     expect(horizontal.position.maxScrollExtent, 0);
 
     vertical.jumpTo(140 * editorLineHeight);
-    await settle(tester, 2);
+    // The wide line widens the content only once it is painted, and a frame
+    // that measures a cold viewport defers that paint.
+    for (var frame = 0; frame < 8; frame++) {
+      await settle(tester, 1);
+      if (horizontal.position.maxScrollExtent > 0) break;
+    }
 
     expect(
       horizontal.position.maxScrollExtent,
