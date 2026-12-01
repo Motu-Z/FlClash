@@ -94,9 +94,18 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
     _inFlightRefresh = null;
     ref.listen(appProxyActiveRulesProvider, (_, _) {});
     unawaited(loadPersistedApps());
-    unawaited(migrateLegacyCustomRules());
+    _initialMigration = migrateLegacyCustomRules();
+    unawaited(_initialMigration!);
     return const AppProxyState();
   }
+
+  Future<AppProxyMigrationReport>? _initialMigration;
+
+  /// The migration every build runs, so a test can await the first pass
+  /// instead of racing it with a second, already-idempotent one.
+  @visibleForTesting
+  Future<AppProxyMigrationReport> get initialMigration =>
+      _initialMigration ?? Future.value(const AppProxyMigrationReport.empty());
 
   Future<T> _enqueueManualOp<T>(Future<T> Function() action) {
     final completer = Completer<T>();
@@ -143,6 +152,21 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
     });
   }
 
+  /// Reads a profile's rules while keeping its auto-disposed provider alive.
+  ///
+  /// `profileRulesProvider` is auto-disposed and nothing else in the app keeps
+  /// a given profile's rules open, so a bare `.future` read releases the
+  /// provider while it is still loading and the read fails with
+  /// "disposed during loading state".
+  Future<List<Rule>> _readProfileRules(int profileId) async {
+    final keepAlive = ref.listen(profileRulesProvider(profileId), (_, _) {});
+    try {
+      return await ref.read(profileRulesProvider(profileId).future);
+    } finally {
+      keepAlive.close();
+    }
+  }
+
   Future<AppProxyMigrationReport> migrateLegacyCustomRules() {
     return _enqueueRuleOp(() async {
       if (!ref.mounted) {
@@ -163,7 +187,7 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
         if (!ref.mounted) {
           return const AppProxyMigrationReport.empty();
         }
-        final rules = await ref.read(profileRulesProvider(profile.id).future);
+        final rules = await _readProfileRules(profile.id);
         customRulesMap[profile.id] = (label: profile.label, rules: rules);
       }
       if (!ref.mounted) {

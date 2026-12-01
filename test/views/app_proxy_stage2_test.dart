@@ -5,7 +5,6 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/connection/tracker_menu.dart';
 import 'package:fl_clash/features/connection/tracker_rule_helper.dart';
-import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_models.dart';
@@ -13,7 +12,6 @@ import 'package:fl_clash/views/app_proxy/app_proxy_provider.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_rules.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_view.dart';
 import 'package:fl_clash/widgets/widgets.dart';
-import 'package:flutter/material.dart' show MaterialApp;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +20,7 @@ import 'package:yaml/yaml.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/preferences.dart';
+import '../helpers/test_app.dart';
 
 Future<List<Rule>> _emptyRules() async => const <Rule>[];
 
@@ -123,6 +122,8 @@ void main() {
 
       container.listen(appProxyActiveRulesProvider, (_, _) {});
       container.listen(globalRulesProvider, (_, _) {});
+      container.listen(profileRulesProvider(1), (_, _) {});
+      container.listen(profileRulesProvider(2), (_, _) {});
       await container.read(globalRulesProvider.future);
       await container.read(profileRulesProvider(2).future);
 
@@ -206,6 +207,7 @@ void main() {
           rules: const [],
           addedRules: allRules,
           defaultUA: 'FlClash-Test',
+          outboundNames: const {'GroupA'},
           defaultExitTarget: 'GroupA',
         ),
       );
@@ -248,6 +250,7 @@ void main() {
           rules: const [],
           addedRules: allRules,
           defaultUA: 'FlClash-Test',
+          outboundNames: const {'GroupB'},
           defaultExitTarget: 'GroupB',
         ),
       );
@@ -361,7 +364,9 @@ void main() {
       await container.read(profileRulesProvider(99).future);
 
       final notifier = container.read(appProxyProvider.notifier);
-      final firstReport = await notifier.migrateLegacyCustomRules();
+      // The notifier migrates once as it builds; await that pass rather than
+      // counting a second, already-idempotent one.
+      final firstReport = await notifier.initialMigration;
       expect(firstReport.migratedCount, 1);
       expect(firstReport.deduplicatedCount, 1);
       expect(firstReport.uncertainRules.length, 2);
@@ -440,12 +445,7 @@ void main() {
               () => _TestProfileRules(() async => const [uncertainRule]),
             ),
           ],
-          child: const MaterialApp(
-            locale: Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: AppProxyView(),
-          ),
+          child: const TestApp(locale: Locale('zh'), child: AppProxyView()),
         ),
       );
       await tester.pumpAndSettle();
@@ -500,11 +500,9 @@ void main() {
             ),
             profileRulesProvider(8).overrideWith(_TestProfileRules.new),
           ],
-          child: MaterialApp(
+          child: TestApp(
             locale: const Locale('zh'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Consumer(
+            child: Consumer(
               builder: (context, ref, _) {
                 watchConnectionRuleSources(ref);
                 items = trackerDetailMenuItems(context, ref, trackerInfo);

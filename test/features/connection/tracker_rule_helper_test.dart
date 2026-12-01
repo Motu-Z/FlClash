@@ -569,6 +569,7 @@ void main() {
           autoUpdateDuration: Duration.zero,
         );
         final fakeProfile = _FakeProfileRules(const <Rule>[]);
+        final fakeGlobal = _FakeGlobalRules(const <Rule>[]);
         final fakeSetup = _FakeSetupAction();
         var closedCount = 0;
 
@@ -581,11 +582,13 @@ void main() {
               ),
               currentProfileProvider.overrideWith((ref) => customProfile),
               profileRulesProvider(42).overrideWith(() => fakeProfile),
+              globalRulesProvider.overrideWith(() => fakeGlobal),
               setupActionProvider.overrideWith(() => fakeSetup),
             ],
             child: Consumer(
               builder: (context, ref, _) {
                 ref.watch(profileRulesProvider(42));
+                ref.watch(globalRulesProvider);
                 ref.watch(setupActionProvider);
                 return FilledButton(
                   onPressed: () => openConnectionRuleFlow(
@@ -784,7 +787,8 @@ void main() {
 
         await tester.tap(find.text('Rule Scope'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Global rules'));
+        // The selected value and the option both render this label.
+        await tester.tap(find.text('Global rules').last);
         await tester.pumpAndSettle();
 
         final l10n = currentAppLocalizations;
