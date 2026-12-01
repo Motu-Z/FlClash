@@ -314,30 +314,76 @@ final class HelperClient {
     return timeout == null || stopTimeout < timeout ? stopTimeout : timeout;
   }
 
-  /// The error an exchange means; null when the stop ran out of budget.
+  /// The error an exchange means; null only when the stop ran out of budget.
   HelperException? _stopFailure(Object error, _StopRequest request) {
+    final (cause, stackTrace) = _unwrapTransportFailure(
+      error,
+      StackTrace.current,
+    );
+    return _stopFailureFrom(cause, stackTrace, request);
+  }
+
+  /// Dio wraps an adapter failure in its own [DioException]; the socket error
+  /// is what diagnostics and callers need, with the stack it was raised at.
+  (Object, StackTrace) _unwrapTransportFailure(
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    if (error is _TransportFailure) {
+      return _unwrapTransportFailure(error.error, error.stackTrace);
+    }
+    if (error is DioException && error.error is _TransportFailure) {
+      final inner = error.error! as _TransportFailure;
+      return _unwrapTransportFailure(inner.error, inner.stackTrace);
+    }
+    return (error, stackTrace);
+  }
+
+  HelperException? _stopFailureFrom(
+    Object error,
+    StackTrace stackTrace,
+    _StopRequest request,
+  ) {
+    if (error is _StopDeadline || error is _StopRunningOut) {
+      return null;
+    }
     if (error is HelperException) {
       return error;
     }
-    if (error is! DioException) {
-      return null;
-    }
-    final response = error.response;
-    if (response != null && response.statusCode == HttpStatus.conflict) {
-      final data = _mapFrom(response.data);
-      final reason = data?['reason'];
-      if (reason is String) {
-        return HelperException(
-          code: reason,
-          message: 'Helper refused to stop the requested Core session',
-          details: data,
-        );
+    if (error is DioException) {
+      final response = error.response;
+      if (response != null && response.statusCode == HttpStatus.conflict) {
+        final data = _mapFrom(response.data);
+        final reason = data?['reason'];
+        if (reason is String) {
+          return HelperException(
+            code: reason,
+            message: 'Helper refused to stop the requested Core session',
+            details: data,
+          );
+        }
+      }
+      // Dio's stop timeouts are set from the same budget, so they are the
+      // deadline even when its clock fires a few milliseconds earlier.
+      if (error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.sendTimeout ||
+          (error.type == DioExceptionType.cancel && request.expired)) {
+        return null;
       }
     }
-    if (response == null) {
-      return null;
-    }
-    return _mapDioException(error, operation: 'stop');
+    return HelperException(
+      code: 'transportError',
+      message: 'Helper stop request failed',
+      details: {
+        'error': error,
+        'stackTrace': stackTrace.toString(),
+        'phase': request.phase.name,
+        'delivery': request.delivery.name,
+        'budgetMs': request.budget.inMilliseconds,
+        'elapsedMs': request.elapsedMs,
+      },
+    );
   }
 
   HelperStopResponse _parseStopResponse(
@@ -511,6 +557,8 @@ final class _StopRequest {
 
   bool get expired => _watch.elapsed >= budget;
 
+  int get elapsedMs => _watch.elapsedMilliseconds;
+
   Future<HelperStopResponse> run(HelperClient client, String sessionId) async {
     if (budget < HelperClient._connectTimeout || expired) {
       _exhausted();
@@ -651,9 +699,10 @@ final class _StopRequest {
 }
 
 final class _TransportFailure implements Exception {
-  const _TransportFailure({required this.error});
+  const _TransportFailure({required this.error, required this.stackTrace});
 
   final Object error;
+  final StackTrace stackTrace;
 
   @override
   String toString() => 'transport failure: $error';
@@ -698,7 +747,7 @@ final class _StopProbe implements HttpClientAdapter {
               }
             },
             onError: (Object error, StackTrace stackTrace) {
-              final failure = _failure(error, note);
+              final failure = _failure(error, stackTrace, note);
               if (!settled.isCompleted) {
                 settled.completeError(failure, stackTrace);
               }
@@ -710,7 +759,9 @@ final class _StopProbe implements HttpClientAdapter {
         // Dio stops waiting on cancel; only the socket knows what was written.
         note.settled.whenComplete(() {
           if (!settled.isCompleted) {
-            settled.completeError(_failure(const _StopDeadline(), note));
+            settled.completeError(
+              _failure(const _StopDeadline(), StackTrace.current, note),
+            );
           }
         });
       }),
@@ -718,9 +769,13 @@ final class _StopProbe implements HttpClientAdapter {
     return settled.future;
   }
 
-  _TransportFailure _failure(Object error, _StopNote note) {
+  _TransportFailure _failure(
+    Object error,
+    StackTrace stackTrace,
+    _StopNote note,
+  ) {
     note.stopWaiting();
-    return _TransportFailure(error: error);
+    return _TransportFailure(error: error, stackTrace: stackTrace);
   }
 
   ResponseBody _markBody(ResponseBody body, _StopNote note) {
