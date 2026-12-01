@@ -1,17 +1,17 @@
-# FlClash — ZMotu Modified
+# FlClash (Windows 修改版)
 
-基于 [FlClash](https://github.com/chen08209/FlClash) 的 Windows 桌面修改版（`Motu-Z/FlClash`）。Mihomo 内核、订阅管理、TUN 模式与数据库结构沿用上游，以下改动均为增量，且只针对桌面使用场景。
+基于 [chen08209/FlClash](https://github.com/chen08209/FlClash) 的 Windows 桌面修改版（`Motu-Z/FlClash`）。本仓库正式支持与发布的平台仅限 **Windows x64** 与 **Windows ARM64**。Mihomo 内核、订阅管理、TUN 模式与数据结构沿用上游，以下改动均为增量，且只针对 Windows 桌面使用场景。
 
 [English](README.md) · **简体中文**
 
 ## 本修改版新增
 
-- **应用代理页面（Windows）**：位于「工具 → 应用代理」。枚举运行中的进程并显示 PID、进程名、图标与完整 EXE 路径；同一路径的多个进程合并，同名不同路径的进程分开显示；可浏览添加未启动的 EXE 并持久化；路径失效时给出提示。每个应用通过 `PROCESS-PATH` 规则设置目标：默认、指定代理组、`DIRECT` 或 `BLOCK`。
+- **应用代理页面 (Windows)**：位于「工具 → 应用代理」。枚举运行中的进程并显示 PID、进程名、图标与完整 EXE 路径；同一路径的多个进程合并，同名不同路径的进程分开显示；可浏览添加未启动的 EXE 并持久化；路径失效时给出提示。每个应用通过 `PROCESS-PATH` 规则设置目标：默认、指定代理组、`DIRECT` 或 `BLOCK`。
 - **应用列表自动刷新**：进入页面立即扫描一次，页面可见时每 5 秒扫描一次；页面隐藏或应用挂起时停止定时器，返回时恢复并立即扫描。扫描不会并发；失败时保留上一次有效结果，且不重置搜索词与筛选状态。
-- **虚拟网卡名称自定义（Windows）**：在「网络 → TUN」新增「虚拟网卡名称」，写入 Mihomo 的 `tun.device`。保存前按 Windows 网卡命名规则校验长度与非法字符。
-- **修改版身份标识**：「关于」页面显示 `vX.Y.Z-ZMotu.N` 与 `ZMotu Modified` 徽标。
+- **虚拟网卡名称自定义 (Windows)**：在「网络 → TUN」新增「虚拟网卡名称」，写入 Mihomo 的 `tun.device`。保存前按 Windows 网卡命名规则校验长度与非法字符。
+- **精简「关于」页面**：版本显示为 `0.9.5 · M.3`，移除多余的身份徽标与贡献者卡片，保留仓库入口、检查更新与上游 Core 来源链接。
 
-## Core 生命周期与停止流程（Windows 桌面）
+## Core 生命周期与停止流程 (Windows 桌面)
 
 过去停止 Core 是「发出结束请求即视为成功」。现在改为让 Core 有机会自行清理：
 
@@ -30,22 +30,23 @@
 
 ## 版本说明
 
-数字版本始终对应该修改版所基于的上游版本，修改版只追加自己的修订号：
+数字版本始终对应该修改版所基于的上游版本，修改版只追加自己的修订后缀：
 
 ```
-v0.9.5-ZMotu.3
-│      │     └── lib/common/constant.dart 中的 zmotuRevision
-│      └──────── 修改版标记
-└─────────────── 上游版本
+v0.9.5-M.3
+│      │ └─ lib/common/constant.dart 中的 zmotuRevision
+│      └─── 修改版标记（兼容历史 vX.Y.Z-ZMotu.N 标签）
+└────────── 上游版本
 ```
 
-- 每次修改版发布递增 `zmotuRevision`。带 `vX.Y.Z-ZMotu.N` tag 构建时显示该 tag；本地未打 tag 的构建显示 `vX.Y.Z-ZMotu.<zmotuRevision>`。
-- 发布方式：推送 tag `vX.Y.Z-ZMotu.N`，或在 Actions 中手动运行 `build`，勾选 `release` 并在 `tag` 填入同一个 tag。
-- 修改版自己的 Release 在本仓库标记为 Latest；应用内更新只检查 `Motu-Z/FlClash`，不再查询上游。
+- 每次修改版发布递增 `zmotuRevision`。带 `vX.Y.Z-M.N`（或历史 `vX.Y.Z-ZMotu.N`）tag 构建时显示该 tag；本地未打 tag 的构建显示 `vX.Y.Z-M.<zmotuRevision>`。
+- 版本比较将 `-M.N` 与 `-ZMotu.N` 视为同一优先级层级，确保已安装的 `v0.9.5-ZMotu.3` 可以正常识别并更新到 `v0.9.5-M.4` 及后续版本。
+- 发布方式：推送 tag `vX.Y.Z-M.N`，或在 Actions 中手动运行 `build`，勾选 `release` 并在 `tag` 填入同一个 tag。
+- 修改版自己的 Release 在 `Motu-Z/FlClash` 标记为 Latest；应用内更新只检查 `Motu-Z/FlClash`，不再查询上游。
 
 ## 安装
 
-Windows 10 及以上，x64 或 ARM64：从 [Releases](https://github.com/Motu-Z/FlClash/releases) 下载安装版（`.exe`）或便携版（`.zip`）。
+Windows 10 及以上（x64 或 ARM64）：从 [Releases](https://github.com/Motu-Z/FlClash/releases) 下载安装版 (`.exe`) 或便携版 (`.zip`)。
 
 ## 从源码构建
 
@@ -58,8 +59,9 @@ dart run tool/package.dart windows
 
 ## 更新日志
 
-`CHANGELOG.md` 与 `changelog.json` 由 `tool/changelog.dart` 依据提交信息生成，记录本修改版所基于的上游版本。修改版条目在发布时从本仓库提交生成；本地可用 `dart run tool/changelog.dart build --unreleased` 预览。
+- [CHANGELOG_ZMOTU.md](CHANGELOG_ZMOTU.md) 记录本修改版自身的改动，并在发布时通过 `dart run tool/changelog.dart fork-notes --tag <TAG>` 生成 Release 更新说明。
+- [CHANGELOG.md](CHANGELOG.md) 与 `changelog.json` 保留上游 `chen08209/FlClash` 的历史更新记录。
 
 ## 开源协议
 
-本项目继承并遵守上游 FlClash 的 [GPL-3.0](LICENSE) 开源协议，非官方发布版本，所有官方版权与第三方声明均保持原样。
+本项目继承并遵守上游 [chen08209/FlClash](https://github.com/chen08209/FlClash) 的 [GPL-3.0](LICENSE) 开源协议，非官方发布版本，所有官方版权与第三方声明均保持原样。

@@ -35,6 +35,14 @@ void main() {
       expect(_v('v1.2.0-rs.10'), lessThan(_v('v1.2.1-rs.1')));
     });
 
+    test('treats -M.N and legacy -ZMotu.N as the same precedence tier', () {
+      expect(_v('v0.9.5-M.4'), greaterThan(_v('v0.9.5-ZMotu.3')));
+      expect(_v('v0.9.5-ZMotu.4'), greaterThan(_v('v0.9.5-M.3')));
+      expect(_v('v0.9.5-M.3').comparePrecedence(_v('v0.9.5-ZMotu.3')), 0);
+      expect(_v('v0.9.5-M.3'), lessThan(_v('v0.9.5')));
+      expect(_v('v0.9.6-M.1'), greaterThan(_v('v0.9.5')));
+    });
+
     test('follows semver for identifiers of mixed kinds', () {
       expect(_v('v1.0.0-alpha'), lessThan(_v('v1.0.0-alpha.1')));
       expect(_v('v1.0.0-1'), lessThan(_v('v1.0.0-alpha')));

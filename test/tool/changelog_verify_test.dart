@@ -259,4 +259,46 @@ void main() {
       );
     },
   );
+
+  group('fork version tags and release notes', () {
+    test('parses and orders -M.N and -ZMotu.N tags correctly', () {
+      final pre = VersionTag.tryParse('v1.1.0-pre.2')!;
+      final legacy = VersionTag.tryParse('v1.1.0-ZMotu.3')!;
+      final short = VersionTag.tryParse('v1.1.0-M.4')!;
+      final stable = VersionTag.tryParse('v1.1.0')!;
+
+      expect(legacy.isForkRelease, isTrue);
+      expect(short.isForkRelease, isTrue);
+      expect(pre.compareTo(legacy), lessThan(0));
+      expect(legacy.compareTo(short), lessThan(0));
+      expect(short.compareTo(stable), lessThan(0));
+    });
+
+    test('prefers manual CHANGELOG_ZMOTU section when present', () {
+      const manual = '''
+# ZMotu Fork Changelog
+
+## v1.1.0-M.4
+
+### Features
+- **win**: Custom release notes
+''';
+      final notes = buildForkReleaseNotes(
+        git,
+        tag: 'v1.1.0-M.4',
+        forkChangelogMarkdown: manual,
+      );
+      expect(notes, contains('Custom release notes'));
+    });
+
+    test('falls back to git commits since upstream or previous fork tag', () {
+      commit('feat(win): add fork feature');
+      run(['tag', 'v1.1.0-ZMotu.3']);
+      commit('fix(win): fix fork regression');
+
+      final notes = buildForkReleaseNotes(git, tag: 'v1.1.0-M.4');
+      expect(notes, contains('Fix fork regression'));
+      expect(notes, isNot(contains('Add fork feature')));
+    });
+  });
 }
