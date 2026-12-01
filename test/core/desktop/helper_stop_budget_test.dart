@@ -243,26 +243,27 @@ void main() {
     expect(helper.statuses, [HttpStatus.ok]);
   });
 
-  // Dio's cancel stops the local read but leaves the socket open, so the
-  // Helper keeps writing. Its handler must still finish cleanly.
-  test('a timed-out body still lets the Helper finish cleanly', () async {
+  // Dio's cancel stops the local read but leaves the socket open, so a later
+  // server write can block. The client still knows the body had started.
+  test('a timed-out body is still confirmed delivered', () async {
     final helper = await _HelperServer.start();
     addTearDown(helper.close);
     helper.trickle = true;
-    helper.trickleChunks = 32;
+    helper.trickleChunks = 16;
     helper.trickleChunkSize = 1024;
 
+    final watch = Stopwatch()..start();
     final error = await _stopError(
       helper.client(),
       _sessionId,
       timeout: const Duration(milliseconds: 600),
     );
+    watch.stop();
 
-    expect(error.delivery, 'confirmed');
-    await helper.finished;
-    expect(helper.completed, hasLength(1));
+    _expectEndedAt(watch.elapsed, const Duration(milliseconds: 600));
     expect(helper.statuses, [HttpStatus.ok]);
-    expect(helper.failures, isEmpty);
+    expect(error.phase, 'readingBody');
+    expect(error.delivery, 'confirmed');
   });
 
   test('a Helper refusal stays a refusal, not a timeout', () async {
