@@ -49,19 +49,34 @@ final class DirectCoreLauncher implements CoreProcessLauncher {
 }
 
 final class DirectCoreLease implements CoreProcessLease {
+  /// How long the Core gets to leave on its own before it is killed; its own
+  /// shutdown budget is 3 s, so this covers it with a second to spare.
+  static const defaultGracefulExitTimeout = Duration(seconds: 4);
+
+  static const _confirmTimeout = Duration(milliseconds: 1500);
+
   @override
   final String sessionId;
 
   final Process _process;
+  final Duration _gracefulExitTimeout;
+  final Completer<int> _exited = Completer<int>();
   Future<CoreProcessStopResult>? _stopOperation;
   var _stopRequested = false;
 
-  DirectCoreLease({required this.sessionId, required Process process})
-    : _process = process {
+  DirectCoreLease({
+    required this.sessionId,
+    required Process process,
+    Duration gracefulExitTimeout = defaultGracefulExitTimeout,
+  }) : _process = process,
+       _gracefulExitTimeout = gracefulExitTimeout {
     unawaited(process.exitCode.then(_onExit));
   }
 
   void _onExit(int code) {
+    if (!_exited.isCompleted) {
+      _exited.complete(code);
+    }
     if (_stopRequested) {
       return;
     }
@@ -95,12 +110,38 @@ final class DirectCoreLease implements CoreProcessLease {
   }
 
   Future<CoreProcessStopResult> _stop(Duration timeout) async {
-    final stopped = _process.kill();
+    final watch = Stopwatch()..start();
+    final budget = timeout.isNegative ? Duration.zero : timeout;
+    if (await _exitedWithin(_graceWithin(budget))) {
+      return const CoreProcessStopResult(stopped: true, exitConfirmed: true);
+    }
+    final killed = _process.kill();
+    final left = budget - watch.elapsed;
+    if (await _exitedWithin(left.isNegative ? Duration.zero : left)) {
+      return const CoreProcessStopResult(stopped: true, exitConfirmed: true);
+    }
+    return CoreProcessStopResult(stopped: killed, exitConfirmed: false);
+  }
+
+  Duration _graceWithin(Duration budget) {
+    final half = budget ~/ 2;
+    final reserve = half < _confirmTimeout ? half : _confirmTimeout;
+    final grace = budget - reserve;
+    return grace < _gracefulExitTimeout ? grace : _gracefulExitTimeout;
+  }
+
+  Future<bool> _exitedWithin(Duration timeout) async {
+    if (_exited.isCompleted) {
+      return true;
+    }
+    if (timeout <= Duration.zero) {
+      return false;
+    }
     try {
-      await _process.exitCode.timeout(timeout);
-      return CoreProcessStopResult(stopped: stopped, exitConfirmed: true);
+      await _exited.future.timeout(timeout);
+      return true;
     } on TimeoutException {
-      return CoreProcessStopResult(stopped: stopped, exitConfirmed: false);
+      return false;
     }
   }
 }
@@ -229,7 +270,7 @@ final class HelperCoreLease implements CoreProcessLease {
     if (stopOperation != null) {
       return stopOperation;
     }
-    final nextOperation = _stop().onError((
+    final nextOperation = _stop(timeout).onError((
       Object error,
       StackTrace stackTrace,
     ) {
@@ -241,10 +282,10 @@ final class HelperCoreLease implements CoreProcessLease {
   }
 
   // A dead Helper takes its Core with it; the OS is then the only witness.
-  Future<CoreProcessStopResult> _stop() async {
+  Future<CoreProcessStopResult> _stop(Duration timeout) async {
     final HelperStopResponse response;
     try {
-      response = await _client.stop(sessionId);
+      response = await _client.stop(sessionId, timeout: timeout);
     } on HelperException catch (error) {
       if (error.code != 'transportError' || await _livenessProbe(pid)) {
         rethrow;
