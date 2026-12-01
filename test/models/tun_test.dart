@@ -62,4 +62,18 @@ void main() {
       const Tun().coreJson.keys.toSet(),
     );
   });
+
+  test('turning the TUN switch off reaches the Core as a disabled switch', () {
+    final enabled = defaultClashConfig.copyWith(
+      tun: const Tun(enable: true, stack: TunStack.gvisor),
+    );
+    final disabled = enabled.copyWith(tun: enabled.tun.copyWith(enable: false));
+
+    final params = disabled.toUpdateParams(
+      authentication: const [],
+      options: const CoreOptions(testUrl: 'https://example.com'),
+    );
+
+    expect((params.toJson()['tun'] as Map<String, Object?>)['enable'], isFalse);
+  });
 }
