@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -60,10 +61,19 @@ final class HelperClient {
     String Function()? expectedHelperPath,
     Future<String> Function()? readCoreSha256,
     String? baseUrl,
-  }) : _dio = dio ?? _createDio(),
+  }) : _dio = _probed(dio),
        _baseUrl = baseUrl == null ? _defaultBaseUrl : (() => baseUrl),
        _expectedHelperPath = expectedHelperPath ?? _defaultHelperPath,
        _readCoreSha256 = readCoreSha256 ?? _readBundledCoreSha256;
+
+  static Dio _probed(Dio? dio) {
+    final client = dio ?? _createDio();
+    final adapter = client.httpClientAdapter;
+    if (adapter is! _StopProbe) {
+      client.httpClientAdapter = _StopProbe(adapter);
+    }
+    return client;
+  }
 
   // The bundled manifest.json is a fixed build artifact; a usable value is read
   // once. An empty result means it is unusable now, so the Helper is skipped.
@@ -251,9 +261,11 @@ final class HelperClient {
   /// budget cut those off as a transport error and hid the Helper's answer.
   static const startTimeout = Duration(seconds: 15);
 
-  /// Covers the Helper's graceful-exit wait plus its forced kill, so a Core
-  /// slow to tear down its TUN reports as stopped rather than as a transport error.
+  /// Covers the Helper's graceful-exit wait plus its forced kill.
   static const stopTimeout = Duration(seconds: 6);
+
+  /// Below this a stop cannot even be written, so it is not attempted.
+  static const _connectTimeout = Duration(milliseconds: 300);
 
   Future<HelperStartResponse> start({
     required String address,
@@ -292,38 +304,40 @@ final class HelperClient {
     }
   }
 
-  Future<HelperStopResponse> stop(String sessionId) async {
+  /// [timeout] is the caller's remaining budget for the whole exchange.
+  Future<HelperStopResponse> stop(String sessionId, {Duration? timeout}) async {
     _validateSessionId(sessionId);
-    try {
-      final response = await _dio.post<Object?>(
-        '$baseUrl/stop',
-        data: {'sessionId': sessionId},
-        options: _options(ResponseType.json, receiveTimeout: stopTimeout),
-      );
-      return _parseStopResponse(response, sessionId);
-    } on HelperException {
-      rethrow;
-    } on DioException catch (error) {
-      final response = error.response;
-      if (response?.statusCode == HttpStatus.conflict) {
-        final data = _mapFrom(response?.data);
-        final reason = data?['reason'];
-        if (reason is String) {
-          throw HelperException(
-            code: reason,
-            message: 'Helper refused to stop the requested Core session',
-            details: data,
-          );
-        }
-      }
-      throw _mapDioException(error, operation: 'stop');
-    } catch (error) {
-      throw HelperException(
-        code: 'transportError',
-        message: 'Unable to stop Core through Helper',
-        details: error.toString(),
-      );
+    return _StopRequest(_stopBudget(timeout), dio: _dio).run(this, sessionId);
+  }
+
+  Duration _stopBudget(Duration? timeout) {
+    return timeout == null || stopTimeout < timeout ? stopTimeout : timeout;
+  }
+
+  /// The error an exchange means; null when the stop ran out of budget.
+  HelperException? _stopFailure(Object error, _StopRequest request) {
+    if (error is HelperException) {
+      return error;
     }
+    if (error is! DioException) {
+      return null;
+    }
+    final response = error.response;
+    if (response != null && response.statusCode == HttpStatus.conflict) {
+      final data = _mapFrom(response.data);
+      final reason = data?['reason'];
+      if (reason is String) {
+        return HelperException(
+          code: reason,
+          message: 'Helper refused to stop the requested Core session',
+          details: data,
+        );
+      }
+    }
+    if (response == null) {
+      return null;
+    }
+    return _mapDioException(error, operation: 'stop');
   }
 
   HelperStopResponse _parseStopResponse(
@@ -420,16 +434,307 @@ final class HelperClient {
     ResponseType responseType, {
     bool acceptAnyStatus = false,
     Duration receiveTimeout = const Duration(seconds: 2),
+    bool isStop = false,
+    _StopNote? note,
   }) {
     return Options(
       responseType: responseType,
-      connectTimeout: const Duration(milliseconds: 300),
-      receiveTimeout: receiveTimeout,
+      // A stop bounds its own wait; these would fire first and misreport it.
+      connectTimeout: isStop ? null : _connectTimeout,
+      receiveTimeout: isStop ? stopTimeout : receiveTimeout,
       // The Helper reports readiness via non-2xx (400, 409, ...), so only
       // transport errors should surface as DioExceptions.
       validateStatus: acceptAnyStatus ? (_) => true : null,
+      extra: note == null ? null : {_StopNote.key: note},
     );
   }
+}
+
+enum _StopPhase { notSent, connecting, awaitingHeaders, readingBody }
+
+/// What became of one stop, recorded by whoever can actually observe it.
+final class _StopNote {
+  static const key = 'flclash.helper.stopNote';
+
+  var exchange = false;
+  var sent = false;
+  var headers = false;
+  var classified = false;
+
+  final Completer<void> _settled = Completer<void>();
+  final Completer<void> _cut = Completer<void>();
+
+  Future<void> get settled => _settled.future;
+  Future<void> get cut => _cut.future;
+
+  void receivedHeaders() {
+    sent = true;
+    headers = true;
+  }
+
+  void deadlineHit() {
+    if (!_cut.isCompleted) {
+      _cut.complete();
+    }
+  }
+
+  void stopWaiting() {
+    if (!_settled.isCompleted) {
+      _settled.complete();
+    }
+  }
+}
+
+/// One stop's share of the caller's budget, read from one monotonic clock.
+/// Dio's timeouts are not an end-to-end bound, so the deadline is raced.
+final class _StopRequest {
+  _StopRequest(this.budget, {required Dio dio}) : _dio = dio;
+
+  final Duration budget;
+  final Dio _dio;
+  final Stopwatch _watch = Stopwatch()..start();
+  var phase = _StopPhase.notSent;
+  var delivered = false;
+  var _written = false;
+
+  Duration get deadline {
+    final left = budget - _watch.elapsed;
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  bool get expired => _watch.elapsed >= budget;
+
+  Future<HelperStopResponse> run(HelperClient client, String sessionId) async {
+    if (budget < HelperClient._connectTimeout || expired) {
+      _exhausted();
+    }
+    final note = _StopNote();
+    final cancelToken = CancelToken();
+    final interceptor = InterceptorsWrapper(
+      onRequest: (options, handler) {
+        phase = _StopPhase.connecting;
+        handler.next(options);
+      },
+    );
+    _dio.interceptors.add(interceptor);
+    final deadlineTimer = Timer(deadline, () {
+      cancelToken.cancel(const _StopDeadline());
+      note.deadlineHit();
+    });
+    try {
+      final response = await _race(
+        _dio.post<Object?>(
+          '${client.baseUrl}/stop',
+          data: {'sessionId': sessionId},
+          cancelToken: cancelToken,
+          options: client._options(ResponseType.json, isStop: true, note: note),
+        ),
+        note,
+      );
+      afterHeaders();
+      final answer = client._parseStopResponse(response, sessionId);
+      afterBody();
+      return answer;
+    } catch (error) {
+      // A refusal is still an answer; only running out of budget says nothing.
+      final mapped = client._stopFailure(error, this);
+      if (mapped != null) {
+        throw mapped;
+      }
+      _exhausted();
+    } finally {
+      deadlineTimer.cancel();
+      _dio.interceptors.remove(interceptor);
+    }
+  }
+
+  /// The deadline wins over any answer; the stage is decided once settled.
+  Future<Response<Object?>> _race(
+    Future<Response<Object?>> request,
+    _StopNote note,
+  ) async {
+    final settled = Completer<Response<Object?>>();
+
+    void classify() {
+      if (!note.classified) {
+        note.classified = true;
+        _mark(note);
+      }
+    }
+
+    unawaited(
+      request.then(
+        (response) {
+          note.receivedHeaders();
+          classify();
+          if (!settled.isCompleted) {
+            settled.complete(response);
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          unawaited(note.settled.whenComplete(classify));
+          if (!settled.isCompleted) {
+            settled.completeError(error, stackTrace);
+          }
+        },
+      ),
+    );
+    unawaited(
+      note.cut.then((_) {
+        note.settled.whenComplete(() {
+          classify();
+          if (!settled.isCompleted) {
+            settled.completeError(const _StopRunningOut());
+          }
+        });
+      }),
+    );
+    return settled.future;
+  }
+
+  void afterHeaders() {
+    delivered = true;
+    phase = _StopPhase.readingBody;
+    if (expired) {
+      _exhausted();
+    }
+  }
+
+  void afterBody() {
+    if (expired) {
+      _exhausted();
+    }
+  }
+
+  /// A request that was never written cannot have reached the Helper.
+  void _mark(_StopNote note) {
+    _written = _written || note.sent;
+    final reached = note.sent || note.headers;
+    delivered = delivered || reached;
+    phase = note.headers
+        ? _StopPhase.readingBody
+        : reached
+        ? _StopPhase.awaitingHeaders
+        : note.exchange
+        ? _StopPhase.connecting
+        : _StopPhase.notSent;
+  }
+
+  Never _exhausted() => throw _exhaustedError();
+
+  HelperException _exhaustedError() {
+    return HelperException(
+      code: 'transportError',
+      message:
+          'Helper did not stop the Core within ${budget.inMilliseconds} ms',
+      details: {
+        'phase': phase.name,
+        'delivered': delivered,
+        'sent': _written,
+        'budgetMs': budget.inMilliseconds,
+        'elapsedMs': _watch.elapsedMilliseconds,
+      },
+    );
+  }
+}
+
+final class _TransportFailure implements Exception {
+  const _TransportFailure({required this.error});
+
+  final Object error;
+
+  @override
+  String toString() => 'transport failure: $error';
+}
+
+final class _StopRunningOut implements Exception {
+  const _StopRunningOut();
+}
+
+final class _StopDeadline {
+  const _StopDeadline();
+}
+
+/// Keeps the transport evidence a stop's failure is classified by.
+final class _StopProbe implements HttpClientAdapter {
+  _StopProbe(this._inner);
+
+  final HttpClientAdapter _inner;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final note = options.extra[_StopNote.key];
+    if (note is! _StopNote) {
+      return _inner.fetch(options, requestStream, cancelFuture);
+    }
+    // Dio hands the request over before the socket has written a byte.
+    note.exchange = true;
+    final settled = Completer<ResponseBody>();
+    unawaited(
+      _inner
+          .fetch(options, requestStream, cancelFuture)
+          .then(
+            (body) {
+              note.receivedHeaders();
+              note.stopWaiting();
+              if (!settled.isCompleted) {
+                settled.complete(_markBody(body, note));
+              }
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              final failure = _failure(error, note);
+              if (!settled.isCompleted) {
+                settled.completeError(failure, stackTrace);
+              }
+            },
+          ),
+    );
+    unawaited(
+      cancelFuture?.then((_) {
+        // Dio stops waiting on cancel; only the socket knows what was written.
+        note.settled.whenComplete(() {
+          if (!settled.isCompleted) {
+            settled.completeError(_failure(const _StopDeadline(), note));
+          }
+        });
+      }),
+    );
+    return settled.future;
+  }
+
+  _TransportFailure _failure(Object error, _StopNote note) {
+    note.stopWaiting();
+    return _TransportFailure(error: error);
+  }
+
+  ResponseBody _markBody(ResponseBody body, _StopNote note) {
+    final chunks = body.stream;
+    return ResponseBody(
+      Stream<Uint8List>.multi((controller) {
+        late final StreamSubscription<Uint8List> subscription;
+        subscription = chunks.listen(
+          controller.add,
+          onError: controller.addError,
+          onDone: controller.close,
+        );
+        controller.onCancel = subscription.cancel;
+        controller.onPause = subscription.pause;
+        controller.onResume = subscription.resume;
+      }),
+      body.statusCode,
+      statusMessage: body.statusMessage,
+      isRedirect: body.isRedirect,
+      redirects: body.redirects,
+      headers: body.headers,
+    )..extra = body.extra;
+  }
+
+  @override
+  void close({bool force = false}) => _inner.close(force: force);
 }
 
 final helperClient = HelperClient();
