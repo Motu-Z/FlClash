@@ -116,14 +116,17 @@ class AppEnvManager extends ConsumerWidget {
 
   const AppEnvManager({super.key, required this.child});
 
+  /// A packaged build declares its channel in `env.json`; only a run from
+  /// source wears the ribbon, and only off the stable channel.
   String? _bannerMessage({required bool safeMode}) {
     if (safeMode) {
       return 'SAFE MODE';
     }
-    if (!globalState.isPre) {
+    final env = globalState.appEnv;
+    if (!kDebugMode || env == 'stable') {
       return null;
     }
-    return kDebugMode ? 'DEBUG' : globalState.appEnv.toUpperCase();
+    return env.toUpperCase();
   }
 
   @override
