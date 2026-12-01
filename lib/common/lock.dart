@@ -30,6 +30,9 @@ class SingleInstanceLock {
       await _accessFile?.lock();
       return true;
     } catch (e) {
+      // The handle a failed attempt opened would otherwise stay open, and the
+      // launch retries before it gives up.
+      await release();
       commonPrint.log(
         'single instance lock acquire failed ${e.toString()}',
         logLevel: LogLevel.warning,

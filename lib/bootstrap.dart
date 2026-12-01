@@ -21,6 +21,11 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+/// A launch that replaces a copy still shutting down waits for its lock rather
+/// than exiting as if another instance were serving the user.
+const _dataDirectoryClaimAttempts = 10;
+const _dataDirectoryClaimInterval = Duration(milliseconds: 200);
+
 class Bootstrap {
   static Bootstrap? _instance;
 
@@ -75,8 +80,15 @@ class Bootstrap {
   /// Runs before migration and the database: a copy started from another
   /// install path gets past the platform's single-instance hand-off.
   Future<void> _claimDataDirectory() async {
-    if (!system.isDesktop || await singleInstanceLock.acquire()) {
+    if (!system.isDesktop) {
       return;
+    }
+    for (var attempt = 0; attempt < _dataDirectoryClaimAttempts; attempt++) {
+      if (await singleInstanceLock.acquire()) {
+        return;
+      }
+      // The owner may be the copy this launch replaces, still shutting down.
+      await Future<void>.delayed(_dataDirectoryClaimInterval);
     }
     commonPrint.log('another instance owns the data directory, exiting');
     exit(0);
