@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 
 const appName = 'FlClash';
 const zmotuEditionLabel = 'ZMotu Modified';
-const zmotuRevision = 2;
+const zmotuRevision = 3;
 const appHelperService = 'FlClashHelperService';
 const coreManifestName = 'manifest.json';
 const browserUa =

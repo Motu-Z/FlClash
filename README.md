@@ -33,7 +33,7 @@ Stopping the Core used to send a kill and treat the request itself as success. I
 The numeric version always mirrors the upstream release it is based on. The fork appends its own revision:
 
 ```
-v0.9.5-ZMotu.2
+v0.9.5-ZMotu.3
 │      │     └── zmotuRevision in lib/common/constant.dart
 │      └──────── fork marker
 └─────────────── upstream version
