@@ -22,6 +22,12 @@ final class CoreLifecycleResult {
 final class DesktopCoreTimeouts {
   final Duration ready;
   final Duration connection;
+
+  /// The whole stop: the peer drop may spend only what is left after the 6 s
+  /// the stop itself needs, and at most 3 s of that. Those 6 s are the 4 s
+  /// graceful wait, the 1.5 s kill confirmation and the request; a budget no
+  /// larger than them leaves the drop nothing to wait with, so it starts the
+  /// drop and stops the Core anyway.
   final Duration disconnection;
 
   const DesktopCoreTimeouts({

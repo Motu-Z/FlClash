@@ -90,6 +90,7 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
   int _revision = 0;
   bool _working = false;
   bool _crashCleanupDue = false;
+  DesktopCoreFailure? _closeFailure;
 
   DesktopCoreLifecycle({
     required this.transport,
@@ -321,10 +322,14 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
   }
 
   /// Gives [lease] up once its process is confirmed gone. Until then it stays
-  /// the leftover Core, unless the application is exiting anyway.
+  /// the leftover Core, which a close reports rather than passes off.
   Future<void> _release(CoreProcessLease lease, int revision) async {
+    final watch = Stopwatch()..start();
+    // EOF is what makes the Core run the shutdown that removes its TUN.
+    await _dropPeer(_peerDropBudget(timeouts.disconnection));
+    final left = timeouts.disconnection - watch.elapsed;
     try {
-      final result = await lease.stop(timeouts.disconnection);
+      final result = await lease.stop(left.isNegative ? Duration.zero : left);
       if (!result.exitConfirmed) {
         throw _failure(
           code: 'process_exit_unconfirmed',
@@ -334,39 +339,52 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
         );
       }
     } catch (error, stackTrace) {
+      _core = _Leftover(lease);
+      final failure = error is DesktopCoreFailure
+          ? error
+          : _failure(
+              code: 'stop_failed',
+              phase: DesktopCorePhase.stopping,
+              revision: revision,
+              lease: lease,
+              cause: error,
+              stackTrace: stackTrace,
+            );
       if (_closingDown) {
-        _core = const _Absent();
+        _closeFailure = failure;
         return;
       }
-      _core = _Leftover(lease);
-      if (error is DesktopCoreFailure) {
-        rethrow;
-      }
-      throw _failure(
-        code: 'stop_failed',
-        phase: DesktopCorePhase.stopping,
-        revision: revision,
-        lease: lease,
-        cause: error,
-        stackTrace: stackTrace,
-      );
+      Error.throwWithStackTrace(failure, failure.stackTrace ?? stackTrace);
     }
     _core = const _Absent();
-    await _dropStalePeer();
   }
 
-  /// With no Core owned, a peer the transport still holds is a dead one whose
-  /// disconnect has not arrived. It usually comes with the exit, so the event
-  /// loop gets one turn to deliver it before the listener is rebuilt.
-  Future<void> _dropStalePeer() async {
-    if (_closingDown) {
+  static const _stopReserve = Duration(seconds: 6);
+
+  static const _peerDropCeiling = Duration(seconds: 3);
+
+  Duration _peerDropBudget(Duration budget) {
+    final left = budget - _stopReserve;
+    if (left <= Duration.zero) {
+      return Duration.zero;
+    }
+    return left < _peerDropCeiling ? left : _peerDropCeiling;
+  }
+
+  Future<void> _dropPeer(Duration budget) async {
+    final state = transport.state;
+    if (state == DesktopTransportState.idle ||
+        state == DesktopTransportState.closed) {
       return;
     }
-    if (transport.connection != null) {
-      await Future<void>.delayed(Duration.zero);
-    }
-    if (transport.connection != null) {
-      await transport.reset();
+    try {
+      await transport.reset().timeout(budget);
+    } catch (error) {
+      commonPrint.log(
+        'IPC peer not dropped before the Core was stopped: '
+        '${compactError(error)}',
+        logLevel: LogLevel.warning,
+      );
     }
   }
 
@@ -382,11 +400,17 @@ final class DesktopCoreLifecycle implements DesktopCoreLifecycleController {
     if (settled.goal == _Goal.stopped) {
       _publish(const DesktopCoreIdle());
     }
+    final closeFailure = _closeFailure;
+    _closeFailure = null;
     final session = switch (_core) {
       _Live(:final session) => session,
       _ => null,
     };
     for (final _Command(:intent, :completer) in _take(settled.revision)) {
+      if (closeFailure != null && intent.goal == _Goal.closed) {
+        completer.completeError(closeFailure, closeFailure.stackTrace);
+        continue;
+      }
       completer.complete(
         CoreLifecycleResult(
           revision: intent.revision,

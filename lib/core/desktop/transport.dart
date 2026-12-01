@@ -215,18 +215,23 @@ final class IpcCoreTransport implements DesktopCoreTransport {
     _connection = null;
     _failure = failure;
     _state = DesktopTransportState.failed;
-    _dropServer().ignore();
+    _dropServer(_listener).ignore();
     _events.add(failure);
   }
 
-  /// Later binds wait for the drop, because a server that is still closing
-  /// holds the address. Its event stream is cancelled last: cancelling the
-  /// native stream of a server that is still open does not complete.
-  Future<void> _dropServer() {
-    final listener = _listener;
-    _listener = null;
+  /// Drops only the listener it is given, and only clears the field when that
+  /// one is still current: a reset whose caller gave up must not close the
+  /// listener a later [open] bound. Later binds wait for the drop, because a
+  /// closing server still holds the address; its event stream is cancelled
+  /// last, since cancelling the native stream of an open server never returns.
+  Future<void> _dropServer(
+    ({IpcServer server, StreamSubscription<IpcEvent> events})? listener,
+  ) {
     if (listener == null) {
       return _serverDropped;
+    }
+    if (identical(_listener?.server, listener.server)) {
+      _listener = null;
     }
     final dropping = _serverDropped.then((_) async {
       try {
@@ -244,13 +249,14 @@ final class IpcCoreTransport implements DesktopCoreTransport {
     if (_state == DesktopTransportState.closed) {
       throw StateError('IPC transport is closed');
     }
+    final listener = _listener;
     final binding = _state == DesktopTransportState.starting ? _opening : null;
     _bindAttempt++;
     _disconnect(StateError('IPC transport was reset'));
     _state = DesktopTransportState.idle;
     _failure = null;
     await binding?.then((_) {}, onError: (Object _) {});
-    await _dropServer();
+    await _dropServer(listener);
   }
 
   @override
@@ -297,11 +303,12 @@ final class IpcCoreTransport implements DesktopCoreTransport {
   }
 
   Future<void> _close() async {
+    final listener = _listener;
     _bindAttempt++;
     _state = DesktopTransportState.closed;
     _connection = null;
     try {
-      await _dropServer();
+      await _dropServer(listener);
     } finally {
       await _events.close();
       await _frames.close();

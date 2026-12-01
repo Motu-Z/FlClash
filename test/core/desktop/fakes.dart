@@ -20,6 +20,8 @@ final class FakeDesktopCoreTransport implements DesktopCoreTransport {
   @override
   DesktopTransportState state;
 
+  final List<String>? calls;
+
   TransportConnected? _connection;
   TransportFailed? _failure;
   Object? closeError;
@@ -32,6 +34,7 @@ final class FakeDesktopCoreTransport implements DesktopCoreTransport {
   FakeDesktopCoreTransport({
     this.address = 'test-address',
     this.state = DesktopTransportState.idle,
+    this.calls,
   });
 
   factory FakeDesktopCoreTransport.connected({
@@ -60,8 +63,13 @@ final class FakeDesktopCoreTransport implements DesktopCoreTransport {
   bool hangOpen = false;
   Future<void>? _opening;
 
+  Completer<void>? resetGate;
+
+  int openCount = 0;
+
   @override
   Future<void> open() async {
+    openCount++;
     if (state == DesktopTransportState.closed) {
       throw StateError('IPC transport is closed');
     }
@@ -88,6 +96,7 @@ final class FakeDesktopCoreTransport implements DesktopCoreTransport {
   @override
   Future<void> reset() async {
     resetCount++;
+    calls?.add('transport.reset');
     _opening = null;
     final connection = _connection;
     _connection = null;
@@ -95,6 +104,10 @@ final class FakeDesktopCoreTransport implements DesktopCoreTransport {
     state = DesktopTransportState.idle;
     if (connection != null) {
       _eventController.add(TransportDisconnected(connection.generation));
+    }
+    final gate = resetGate;
+    if (gate != null) {
+      await gate.future;
     }
     final error = resetError;
     if (error != null) {
@@ -206,14 +219,19 @@ final class FakeProcessLease implements CoreProcessLease {
   final int pid;
 
   CoreProcessStopResult stopResult;
+  Object? stopError;
   Completer<void>? stopGate;
   final Completer<void> _stopStarted = Completer<void>();
+  final List<Duration> stopTimeouts = [];
   int stopCount = 0;
+
+  final List<String>? calls;
 
   FakeProcessLease({
     required this.owner,
     required this.pid,
     this.sessionId = '0123456789abcdef0123456789abcdef',
+    this.calls,
     this.stopResult = const CoreProcessStopResult(
       stopped: true,
       exitConfirmed: true,
@@ -225,10 +243,16 @@ final class FakeProcessLease implements CoreProcessLease {
   @override
   Future<CoreProcessStopResult> stop(Duration timeout) async {
     stopCount++;
+    stopTimeouts.add(timeout);
+    calls?.add('lease.stop');
     if (!_stopStarted.isCompleted) {
       _stopStarted.complete();
     }
     await stopGate?.future;
+    final error = stopError;
+    if (error != null) {
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
     return stopResult;
   }
 }
@@ -240,8 +264,11 @@ final class FakeLauncher implements CoreProcessLauncher {
   final Completer<void> _started = Completer<void>();
   int startCount = 0;
 
-  FakeLauncher({required CoreProcessOwner owner, required int pid})
-    : lease = FakeProcessLease(owner: owner, pid: pid);
+  FakeLauncher({
+    required CoreProcessOwner owner,
+    required int pid,
+    List<String>? calls,
+  }) : lease = FakeProcessLease(owner: owner, pid: pid, calls: calls);
 
   FakeLauncher.withLease(this.lease);
 

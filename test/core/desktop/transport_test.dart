@@ -438,5 +438,52 @@ void main() {
 
       await expectLater(transport.reset(), throwsStateError);
     });
+
+    test(
+      'a reset that outlives a bind cannot close the next listener',
+      () async {
+        final bound = Completer<IpcServer>();
+        final racing = <_FakeIpcServer>[];
+        final racingTransport = IpcCoreTransport(
+          address: 'test-address',
+          bind: (_) {
+            final server = _FakeIpcServer();
+            racing.add(server);
+            return racing.length == 1 ? bound.future : Future.value(server);
+          },
+        );
+
+        final rejected = expectLater(racingTransport.open(), throwsStateError);
+        await pumpEventQueue();
+        final reset = racingTransport.reset();
+        await pumpEventQueue();
+
+        await racingTransport.open();
+        expect(racingTransport.state, DesktopTransportState.ready);
+
+        bound.complete(racing.first);
+        await rejected;
+        await reset;
+        await pumpEventQueue();
+
+        expect(racing.first.closeCount, 1);
+        expect(racing.last.closeCount, 0);
+        expect(racingTransport.state, DesktopTransportState.ready);
+        racing.last.connect(99);
+        await pumpEventQueue();
+        expect(racingTransport.connection?.pid, 99);
+        await racingTransport.close();
+      },
+    );
+
+    test('resetting twice closes the listener once', () async {
+      await transport.open();
+
+      await transport.reset();
+      await transport.reset();
+
+      expect(servers.single.closeCount, 1);
+      expect(transport.state, DesktopTransportState.idle);
+    });
   });
 }

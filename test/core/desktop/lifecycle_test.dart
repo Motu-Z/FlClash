@@ -51,7 +51,8 @@ void main() {
       final restart = lifecycle.restart();
       await direct.lease.stopStarted;
       expect(helper.startCount, 0);
-      transport.disconnect(1);
+      // The stop dropped the old peer, so the replacement binds afresh.
+      transport.ready();
       await helper.started;
       transport.connect(pid: 84, generation: 2);
 
@@ -82,8 +83,8 @@ void main() {
     await pumpEventQueue();
     expect(direct.lease.stopCount, 1);
 
-    transport.disconnect(1);
     direct.lease.stopGate!.complete();
+    transport.ready();
     await helper.started;
     transport.connect(pid: 84, generation: 2);
 
@@ -116,8 +117,10 @@ void main() {
     await pumpEventQueue();
 
     expect(direct.lease.stopCount, 1);
-    transport.disconnect(1);
+    // The abandoned Core's peer was dropped with the reset.
+    expect(transport.connection, isNull);
     direct.lease.stopGate!.complete();
+    transport.ready();
     await helper.started;
     transport.connect(pid: 84, generation: 2);
 
@@ -274,6 +277,10 @@ void main() {
     expect(helper.startCount, 0);
     expect(direct.lease.stopCount, 2);
     expect(lifecycle.state, isA<DesktopCoreFailed>());
+    direct.lease.stopResult = const CoreProcessStopResult(
+      stopped: true,
+      exitConfirmed: true,
+    );
     await lifecycle.close();
   });
 
@@ -304,11 +311,252 @@ void main() {
 
     expect(helper.startCount, 0);
     expect(direct.lease.stopCount, 2);
+    direct.lease.stopResult = const CoreProcessStopResult(
+      stopped: true,
+      exitConfirmed: true,
+    );
     await lifecycle.close();
   });
 
   test(
-    'disconnect between stop attempts keeps the listener for the next start',
+    'a stop drops the IPC peer before either owner is asked to stop',
+    () async {
+      for (final owner in CoreProcessOwner.values) {
+        final events = <String>[];
+        final transport = FakeDesktopCoreTransport(calls: events);
+        final launcher = FakeLauncher(owner: owner, pid: 42, calls: events);
+        final lifecycle = _createLifecycle(
+          transport: transport,
+          resolver: MutableLauncherResolver(launcher),
+        );
+        await _startConnected(lifecycle, transport, launcher, pid: 42);
+        events.clear();
+
+        await lifecycle.stop();
+
+        expect(events, ['transport.reset', 'lease.stop'], reason: '$owner');
+        expect(transport.connection, isNull, reason: '$owner');
+        expect(lifecycle.state, isA<DesktopCoreIdle>(), reason: '$owner');
+        await lifecycle.close();
+      }
+    },
+  );
+
+  test('stop, restart and close drop the peer before the stop', () async {
+    for (final path in ['stop', 'restart', 'close']) {
+      final events = <String>[];
+      final transport = FakeDesktopCoreTransport(calls: events);
+      final launcher = FakeLauncher(
+        owner: CoreProcessOwner.direct,
+        pid: 42,
+        calls: events,
+      );
+      final lifecycle = _createLifecycle(
+        transport: transport,
+        resolver: MutableLauncherResolver(launcher),
+      );
+      await _startConnected(lifecycle, transport, launcher, pid: 42);
+      final crashes = <DesktopCoreFailure>[];
+      final subscription = lifecycle.crashEvents.listen(crashes.add);
+      events.clear();
+
+      switch (path) {
+        case 'stop':
+          await lifecycle.stop();
+        case 'restart':
+          final restart = lifecycle.restart();
+          transport.ready();
+          await pumpEventQueue();
+          transport.connect(pid: 42, generation: 2);
+          await restart;
+        case 'close':
+          await lifecycle.close();
+      }
+
+      expect(events.take(2), ['transport.reset', 'lease.stop'], reason: path);
+      // The peer the release drops is an expected disconnect, not a crash.
+      expect(crashes, isEmpty, reason: path);
+      await subscription.cancel();
+      await lifecycle.close();
+    }
+  });
+
+  test('a peer that will not drop still lets the Core be stopped', () async {
+    final transport = FakeDesktopCoreTransport()
+      ..resetError = StateError('reset failed');
+    final launcher = FakeLauncher(owner: CoreProcessOwner.helper, pid: 84);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+    await _startConnected(lifecycle, transport, launcher, pid: 84);
+
+    await lifecycle.stop();
+
+    expect(transport.resetCount, 1);
+    expect(launcher.lease.stopCount, 1);
+    expect(lifecycle.state, isA<DesktopCoreIdle>());
+    await lifecycle.close();
+  });
+
+  test('a start cancelled after its Core connected drops that peer', () async {
+    final events = <String>[];
+    final transport = FakeDesktopCoreTransport(calls: events);
+    final launcher = FakeLauncher(
+      owner: CoreProcessOwner.direct,
+      pid: 42,
+      calls: events,
+    )..startGate = Completer<void>();
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+
+    final start = lifecycle.start();
+    transport.ready();
+    await launcher.started;
+    transport.connect(pid: 42, generation: 1);
+    final close = lifecycle.close();
+    launcher.startGate!.complete();
+
+    await start;
+    await close;
+
+    expect(events, ['transport.reset', 'lease.stop']);
+    expect(transport.connection, isNull);
+    expect(launcher.lease.stopCount, 1);
+  });
+
+  test(
+    'a peer drop that completes leaves the stop the rest of the budget',
+    () async {
+      for (final failing in [false, true]) {
+        final reason = 'reset failing: $failing';
+        final transport = FakeDesktopCoreTransport();
+        if (failing) {
+          transport.resetError = StateError('reset failed');
+        }
+        final launcher = FakeLauncher(owner: CoreProcessOwner.helper, pid: 84);
+        final lifecycle = _createLifecycle(
+          transport: transport,
+          resolver: MutableLauncherResolver(launcher),
+          disconnection: const Duration(milliseconds: 400),
+        );
+        await _startConnected(lifecycle, transport, launcher, pid: 84);
+
+        await lifecycle.stop();
+
+        final left = launcher.lease.stopTimeouts.single;
+        expect(
+          left,
+          greaterThan(const Duration(milliseconds: 300)),
+          reason: reason,
+        );
+        expect(
+          left,
+          lessThanOrEqualTo(const Duration(milliseconds: 400)),
+          reason: reason,
+        );
+        expect(lifecycle.state, isA<DesktopCoreIdle>(), reason: reason);
+        await lifecycle.close();
+      }
+    },
+  );
+
+  test(
+    'a peer drop that hangs leaves the stop what is left of the budget',
+    () async {
+      final transport = FakeDesktopCoreTransport()
+        ..resetGate = Completer<void>();
+      final launcher = FakeLauncher(owner: CoreProcessOwner.helper, pid: 84);
+      final lifecycle = _createLifecycle(
+        transport: transport,
+        resolver: MutableLauncherResolver(launcher),
+        disconnection: const Duration(milliseconds: 400),
+      );
+      await _startConnected(lifecycle, transport, launcher, pid: 84);
+
+      await lifecycle.stop();
+
+      final left = launcher.lease.stopTimeouts.single;
+      expect(left, greaterThan(Duration.zero));
+      expect(left, lessThan(const Duration(milliseconds: 400)));
+      expect(launcher.lease.stopCount, 1);
+      expect(lifecycle.state, isA<DesktopCoreIdle>());
+      await lifecycle.close();
+    },
+  );
+
+  test('a start that never connects drops the listener it bound', () async {
+    final events = <String>[];
+    final transport = FakeDesktopCoreTransport(calls: events);
+    final launcher = FakeLauncher(
+      owner: CoreProcessOwner.direct,
+      pid: 42,
+      calls: events,
+    );
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+      connection: const Duration(milliseconds: 10),
+    );
+
+    final start = lifecycle.start();
+    transport.ready();
+    await launcher.started;
+
+    await expectLater(start, throwsA(_hasCode('start_failed')));
+    expect(events, ['transport.reset', 'lease.stop']);
+    expect(transport.connection, isNull);
+    expect(transport.resetCount, 1);
+    await lifecycle.close();
+  });
+
+  test('a crash cleanup drops the peer before the stop', () async {
+    final events = <String>[];
+    final transport = FakeDesktopCoreTransport(calls: events);
+    final launcher = FakeLauncher(
+      owner: CoreProcessOwner.direct,
+      pid: 42,
+      calls: events,
+    );
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+    await _startConnected(lifecycle, transport, launcher, pid: 42);
+    events.clear();
+
+    transport.disconnect(1);
+    await launcher.lease.stopStarted;
+
+    expect(events, ['transport.reset', 'lease.stop']);
+    await lifecycle.close();
+  });
+
+  test('a start after a stop binds one listener', () async {
+    final transport = FakeDesktopCoreTransport();
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+    await _startConnected(lifecycle, transport, launcher, pid: 42);
+
+    await lifecycle.stop();
+    final start = lifecycle.start();
+    transport.ready();
+    await pumpEventQueue();
+    transport.connect(pid: 42, generation: 2);
+    await start;
+
+    expect(transport.openCount, 2);
+    expect(transport.resetCount, 1);
+    await _closeRunning(lifecycle, transport, launcher.lease, 2);
+  });
+
+  test(
+    'a stop that cannot confirm the exit drops the peer and keeps the Core',
     () async {
       final transport = FakeDesktopCoreTransport();
       final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
@@ -329,8 +577,8 @@ void main() {
         lifecycle.stop(),
         throwsA(_hasCode('process_exit_unconfirmed')),
       );
-      transport.disconnect(1);
-      await pumpEventQueue();
+      expect(transport.connection, isNull);
+      expect(transport.resetCount, 1);
       direct.lease.stopResult = const CoreProcessStopResult(
         stopped: true,
         exitConfirmed: true,
@@ -342,15 +590,129 @@ void main() {
       await pumpEventQueue();
       expect(direct.lease.stopCount, 2);
       expect(helper.startCount, 0);
+      // The peer is already gone, so the retried stop has nothing left to drop.
+      expect(transport.resetCount, 1);
       direct.lease.stopGate!.complete();
+      transport.ready();
       await helper.started;
       transport.connect(pid: 84, generation: 2);
       await start;
       await _closeRunning(lifecycle, transport, helper.lease, 2);
-
-      expect(transport.resetCount, 0);
     },
   );
+
+  test('a close that cannot confirm the Core exit reports it', () async {
+    final transport = FakeDesktopCoreTransport();
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+    await _startConnected(lifecycle, transport, launcher, pid: 42);
+    launcher.lease.stopResult = const CoreProcessStopResult(
+      stopped: true,
+      exitConfirmed: false,
+    );
+
+    final close = lifecycle.close();
+
+    await expectLater(close, throwsA(_hasCode('process_exit_unconfirmed')));
+    expect(launcher.lease.stopCount, 1);
+    expect(transport.closeCount, 1);
+    expect(lifecycle.state, isA<DesktopCoreClosed>());
+  });
+
+  test('a close the Helper cannot answer reports it', () async {
+    final transport = FakeDesktopCoreTransport();
+    final launcher = FakeLauncher(owner: CoreProcessOwner.helper, pid: 84);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+    );
+    await _startConnected(lifecycle, transport, launcher, pid: 84);
+    launcher.lease.stopError = StateError('helper unreachable');
+
+    final close = lifecycle.close();
+
+    await expectLater(close, throwsA(_hasCode('stop_failed')));
+    expect(transport.closeCount, 1);
+    expect(lifecycle.state, isA<DesktopCoreClosed>());
+  });
+
+  test('a zero stop budget still drops the peer and stops the Core', () async {
+    final calls = <String>[];
+    final transport = FakeDesktopCoreTransport(calls: calls);
+    final launcher = FakeLauncher(
+      owner: CoreProcessOwner.direct,
+      pid: 42,
+      calls: calls,
+    );
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+      disconnection: Duration.zero,
+    );
+    await _startConnected(lifecycle, transport, launcher, pid: 42);
+    calls.clear();
+
+    await lifecycle.stop();
+
+    expect(calls, ['transport.reset', 'lease.stop']);
+    expect(launcher.lease.stopTimeouts.single, Duration.zero);
+    expect(lifecycle.state, isA<DesktopCoreIdle>());
+    await lifecycle.close();
+  });
+
+  test('a zero stop budget cannot report an exit it did not confirm', () async {
+    final transport = FakeDesktopCoreTransport();
+    final launcher = FakeLauncher(owner: CoreProcessOwner.direct, pid: 42);
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+      disconnection: Duration.zero,
+    );
+    await _startConnected(lifecycle, transport, launcher, pid: 42);
+    launcher.lease.stopResult = const CoreProcessStopResult(
+      stopped: true,
+      exitConfirmed: false,
+    );
+
+    await expectLater(
+      lifecycle.stop(),
+      throwsA(_hasCode('process_exit_unconfirmed')),
+    );
+
+    expect(lifecycle.state, isA<DesktopCoreFailed>());
+    launcher.lease.stopResult = const CoreProcessStopResult(
+      stopped: true,
+      exitConfirmed: true,
+    );
+    await lifecycle.close();
+  });
+
+  test('a negative stop budget stops the Core without waiting', () async {
+    final calls = <String>[];
+    final transport = FakeDesktopCoreTransport(calls: calls);
+    final launcher = FakeLauncher(
+      owner: CoreProcessOwner.direct,
+      pid: 42,
+      calls: calls,
+    );
+    final lifecycle = _createLifecycle(
+      transport: transport,
+      resolver: MutableLauncherResolver(launcher),
+      disconnection: const Duration(seconds: -1),
+    );
+    await _startConnected(lifecycle, transport, launcher, pid: 42);
+    calls.clear();
+
+    await lifecycle.stop();
+
+    expect(calls, ['transport.reset', 'lease.stop']);
+    expect(launcher.lease.stopTimeouts.single, Duration.zero);
+    expect(lifecycle.state, isA<DesktopCoreIdle>());
+    await lifecycle.close();
+  });
 
   test('start superseded while connecting never publishes running', () async {
     for (var microtasks = 0; microtasks <= 12; microtasks++) {
@@ -485,7 +847,7 @@ void main() {
     resolver.launcher = helper;
     final restart = lifecycle.restart();
     await direct.lease.stopStarted;
-    transport.disconnect(1);
+    transport.ready();
     await helper.started;
     transport.connect(pid: 84, generation: 2);
     await restart;
@@ -531,6 +893,7 @@ void main() {
       exitConfirmed: true,
     );
     final start = lifecycle.start();
+    transport.ready();
     await helper.started;
     transport.connect(pid: 84, generation: 2);
     final result = await start;
@@ -571,6 +934,10 @@ void main() {
 
     expect(helper.startCount, 0);
     expect(lifecycle.state, isA<DesktopCoreFailed>());
+    direct.lease.stopResult = const CoreProcessStopResult(
+      stopped: true,
+      exitConfirmed: true,
+    );
     await lifecycle.close();
   });
 
@@ -621,8 +988,8 @@ void main() {
 
       final result = await restart;
       expect(result.session?.owner, CoreProcessOwner.helper);
-      await _closeRunning(lifecycle, transport, helper.lease, 2);
       expect(transport.resetCount, 1);
+      await _closeRunning(lifecycle, transport, helper.lease, 2);
     },
   );
 
@@ -736,6 +1103,7 @@ void main() {
     expect(helper.startCount, 0);
 
     direct.lease.stopGate!.complete();
+    transport.ready();
     await helper.started;
     transport.connect(pid: 84, generation: 2);
 

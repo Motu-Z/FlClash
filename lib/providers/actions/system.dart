@@ -39,8 +39,10 @@ class SystemAction extends _$SystemAction {
     return coordinator.exit(cleanup: () => cleanupExitResources(needSave));
   }
 
+  /// Longer than the Core's stop budget, so a quit waits for the Core to
+  /// confirm its exit instead of force-exiting while it is still being killed.
   @protected
-  Duration get exitWatchdogDuration => const Duration(seconds: 3);
+  Duration get exitWatchdogDuration => const Duration(seconds: 12);
 
   @protected
   Future<void> cleanupExitResources(bool needSave) async {
@@ -99,7 +101,14 @@ class SystemAction extends _$SystemAction {
 
   @protected
   Future<void> closeCore() async {
-    await _core.close();
+    try {
+      await _core.close();
+    } catch (error) {
+      commonPrint.log(
+        'Core did not confirm its exit: ${compactError(error)}',
+        logLevel: LogLevel.error,
+      );
+    }
     commonPrint.log('exit');
   }
 
