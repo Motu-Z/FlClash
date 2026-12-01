@@ -2,12 +2,14 @@ import 'dart:io';
 
 import 'models.dart';
 
-final _tagPattern = RegExp(r'^v(\d+)\.(\d+)\.(\d+)(?:-pre\.(\d+))?$');
+final _tagPattern = RegExp(
+  r'^v(\d+)\.(\d+)\.(\d+)(?:-(?:pre|(M|ZMotu))\.(\d+))?$',
+);
 
 const _fieldSeparator = '\u001f';
 const _recordSeparator = '\u001e';
 
-/// A release tag that matches the `vMAJOR.MINOR.PATCH[-pre.N]` contract.
+/// A release tag that matches `vMAJOR.MINOR.PATCH[-pre.N|-M.N|-ZMotu.N]`.
 ///
 /// Every other tag in the repository is ignored on purpose: `backup-pre-squash-*`
 /// and similar bookkeeping tags would otherwise show up in the generated
@@ -19,6 +21,8 @@ class VersionTag implements Comparable<VersionTag> {
     required this.minor,
     required this.patch,
     this.pre,
+    this.fork,
+    this.forkRevision,
   });
 
   final String name;
@@ -26,22 +30,44 @@ class VersionTag implements Comparable<VersionTag> {
   final int minor;
   final int patch;
   final int? pre;
+  final String? fork;
+  final int? forkRevision;
 
-  bool get isPrerelease => pre != null;
+  bool get isPrerelease => pre != null || fork != null;
+
+  bool get isForkRelease => fork != null;
 
   String get version => '$major.$minor.$patch';
+
+  String get upstreamTag => 'v$major.$minor.$patch';
+
+  int get _tier {
+    if (pre != null) {
+      return 0;
+    }
+    if (fork != null) {
+      return 1;
+    }
+    return 2;
+  }
 
   static VersionTag? tryParse(String name) {
     final match = _tagPattern.firstMatch(name.trim());
     if (match == null) {
       return null;
     }
+    final fork = match.group(4);
+    final revision = match.group(5) == null
+        ? null
+        : int.parse(match.group(5)!);
     return VersionTag(
       name: name.trim(),
       major: int.parse(match.group(1)!),
       minor: int.parse(match.group(2)!),
       patch: int.parse(match.group(3)!),
-      pre: match.group(4) == null ? null : int.parse(match.group(4)!),
+      pre: fork == null ? revision : null,
+      fork: fork,
+      forkRevision: fork != null ? revision : null,
     );
   }
 
@@ -59,16 +85,17 @@ class VersionTag implements Comparable<VersionTag> {
     if (byPatch != 0) {
       return byPatch;
     }
-    if (pre == null && other.pre == null) {
-      return 0;
+    final byTier = _tier.compareTo(other._tier);
+    if (byTier != 0) {
+      return byTier;
     }
-    if (pre == null) {
-      return 1;
+    if (pre != null && other.pre != null) {
+      return pre!.compareTo(other.pre!);
     }
-    if (other.pre == null) {
-      return -1;
+    if (forkRevision != null && other.forkRevision != null) {
+      return forkRevision!.compareTo(other.forkRevision!);
     }
-    return pre!.compareTo(other.pre!);
+    return 0;
   }
 
   @override
@@ -103,6 +130,23 @@ class Git {
   List<VersionTag> stableTags({String revision = 'HEAD'}) => versionTags(
     revision: revision,
   ).where((tag) => !tag.isPrerelease).toList();
+
+  List<VersionTag> forkTags({String revision = 'HEAD'}) => versionTags(
+    revision: revision,
+  ).where((tag) => tag.isForkRelease).toList();
+
+  String? mergeBase(String a, String b) {
+    final result = Process.runSync('git', [
+      'merge-base',
+      a,
+      b,
+    ], workingDirectory: workingDirectory);
+    if (result.exitCode != 0) {
+      return null;
+    }
+    final value = (result.stdout as String).trim();
+    return value.isEmpty ? null : value;
+  }
 
   bool tagExists(String name) =>
       _run(['tag', '--list', name]).trim().isNotEmpty;

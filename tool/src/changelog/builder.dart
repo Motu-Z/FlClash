@@ -14,6 +14,8 @@ const changelogDataPath = 'changelog.json';
 
 const changelogMarkdownPath = 'CHANGELOG.md';
 
+const forkChangelogMarkdownPath = 'CHANGELOG_ZMOTU.md';
+
 class PendingVersion {
   const PendingVersion({
     required this.version,
@@ -114,6 +116,69 @@ class ChangelogBuilder {
 
   Set<String> _idsOf(List<RawCommit> commits) =>
       commits.map((commit) => commit.shortHash).toSet();
+}
+
+String? extractForkSection(String markdown, String tag) {
+  final normalized = markdown.replaceAll('\r\n', '\n');
+  final escaped = RegExp.escape(tag.trim());
+  final headingPattern = RegExp(
+    '^##\\s+$escaped(?:\\s+\\([^)]*\\))?\\s*\$',
+    multiLine: true,
+  );
+  final match = headingPattern.firstMatch(normalized);
+  if (match == null) {
+    return null;
+  }
+  final afterHeading = normalized.substring(match.end);
+  final nextHeading = RegExp(
+    r'^##\s+',
+    multiLine: true,
+  ).firstMatch(afterHeading);
+  final rawSection = nextHeading == null
+      ? afterHeading
+      : afterHeading.substring(0, nextHeading.start);
+  final cleaned = rawSection
+      .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
+      .trim();
+  return cleaned.isEmpty ? null : cleaned;
+}
+
+String buildForkReleaseNotes(
+  Git git, {
+  required String tag,
+  String? forkChangelogMarkdown,
+}) {
+  if (forkChangelogMarkdown != null) {
+    final manual = extractForkSection(forkChangelogMarkdown, tag);
+    if (manual != null) {
+      return manual;
+    }
+  }
+  final parsed = VersionTag.tryParse(tag);
+  final previousFork = git.forkTags().where((candidate) {
+    if (candidate.name == tag) {
+      return false;
+    }
+    return parsed == null || candidate.compareTo(parsed) < 0;
+  }).firstOrNull;
+  String? from = previousFork?.name;
+  if (from == null &&
+      parsed != null &&
+      git.tagIsReachable(parsed.upstreamTag)) {
+    from = parsed.upstreamTag;
+  }
+  from ??= git.mergeBase('HEAD', 'upstream-main');
+  from ??= git.stableTags().firstOrNull?.name;
+  final to = git.tagExists(tag) ? tag : 'HEAD';
+  final commits = git.commits(from: from, to: to);
+  final parser = ChangelogParser();
+  final version = ChangelogVersion(
+    version: parsed?.version ?? tag.replaceFirst(RegExp('^v'), ''),
+    tag: tag,
+    date: '',
+    groups: groupItems(parser.parseAll(commits)),
+  );
+  return renderForkRelease(version);
 }
 
 final _frozenComment = RegExp(r'\s*<!--.*?-->', dotAll: true);

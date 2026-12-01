@@ -28,6 +28,10 @@ Future<void> main(List<String> arguments) async {
     ..addOption('tag', help: 'Version tag to render, defaults to the newest.')
     ..addOption('out', help: 'Output file, defaults to stdout.');
 
+  parser.addCommand('fork-notes')
+    ..addOption('tag', help: 'Fork release tag, for example v0.9.5-M.3.')
+    ..addOption('out', help: 'Output file, defaults to stdout.');
+
   parser.addCommand('markdown');
 
   parser.addCommand('verify');
@@ -49,6 +53,7 @@ Future<void> main(List<String> arguments) async {
     'release' => _release(root, command),
     'build' => _build(root, command),
     'render' => _render(root, command),
+    'fork-notes' => _forkNotes(root, command),
     'markdown' => _markdown(root),
     'verify' => _verify(root),
     _ => _fail(_usage(parser)),
@@ -138,6 +143,24 @@ int _render(String root, ArgResults command) {
   return 0;
 }
 
+int _forkNotes(String root, ArgResults command) {
+  final tag = command.option('tag');
+  if (tag == null || tag.trim().isEmpty) {
+    _fail('fork-notes needs --tag, for example --tag v0.9.5-M.3');
+  }
+  final forkFile = resolve(root, forkChangelogMarkdownPath);
+  final markdown = forkFile.existsSync() ? forkFile.readAsStringSync() : null;
+  final output =
+      '${buildForkReleaseNotes(Git(workingDirectory: root), tag: tag.trim(), forkChangelogMarkdown: markdown)}\n';
+  final out = command.option('out');
+  if (out == null) {
+    stdout.write(output);
+  } else {
+    resolve(root, out).writeAsStringSync(output);
+  }
+  return 0;
+}
+
 int _verify(String root) {
   final dataFile = resolve(root, changelogDataPath);
   if (!dataFile.existsSync()) {
@@ -205,6 +228,7 @@ Commands:
   build [--unreleased]  Rewrite changelog.json only.
   markdown              Rewrite CHANGELOG.md from changelog.json.
   render release [--tag vX] [--out file]
+  fork-notes --tag vX [--out file]
   verify                Check the committed changelog against git.
 
 ${parser.usage}''';

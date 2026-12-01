@@ -72,6 +72,22 @@ String renderRelease(ChangelogVersion version) {
   return buffer.toString();
 }
 
+String renderForkRelease(ChangelogVersion version) {
+  final buffer = StringBuffer();
+  if (version.isEmpty) {
+    buffer.writeln('- $emptyVersionNote');
+    return buffer.toString().trimRight();
+  }
+  for (final group in version.groups) {
+    buffer.writeln('### ${group.type.title}');
+    for (final entry in group.entries) {
+      buffer.writeln('- ${_prefix(entry)}${entry.text}');
+    }
+    buffer.writeln();
+  }
+  return buffer.toString().trimRight();
+}
+
 /// The same version as machine readable JSON, wrapped in an HTML comment so it
 /// travels with the release body without showing up on the release page.
 ///
