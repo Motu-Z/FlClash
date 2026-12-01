@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       tag:
-        description: 'Release tag (vX.Y.Z or vX.Y.Z-pre.N[+M]); required when release is true'
+        description: 'Release tag (vX.Y.Z, vX.Y.Z-pre.N, vX.Y.Z-M.N; legacy -ZMotu.N also supported)'
         type: string
         required: false
         default: ''
@@ -229,10 +229,10 @@ jobs:
             echo "::error::a manual release needs the tag input"
             exit 1
           fi
-          # Upstream tags are vX.Y.Z or vX.Y.Z-pre.N; this fork adds
-          # vX.Y.Z-ZMotu.N. The numeric version stays the upstream one.
+          # Upstream tags are vX.Y.Z or vX.Y.Z-pre.N; this fork uses
+          # vX.Y.Z-M.N (and still accepts legacy vX.Y.Z-ZMotu.N).
           if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9]+)?$ ]]; then
-            echo "::error::$TAG is not vX.Y.Z, vX.Y.Z-pre.N[+M] or vX.Y.Z-ZMotu.N"
+            echo "::error::$TAG must be vX.Y.Z, vX.Y.Z-pre.N, vX.Y.Z-M.N or legacy vX.Y.Z-ZMotu.N"
             exit 1
           fi
           name="${BASH_REMATCH[1]}"
@@ -251,7 +251,7 @@ jobs:
       IS_STABLE: ${{ !contains(inputs.tag || github.ref_name, '-') }}
       # A fork tag carries a `-ZMotu.N` suffix, which SemVer reads as a
       # prerelease while the fork means it as that fork's own release.
-      FORK_RELEASE: ${{ contains(inputs.tag || github.ref_name, '-ZMotu.') }}
+      FORK_RELEASE: ${{ contains(inputs.tag || github.ref_name, '-M.') || contains(inputs.tag || github.ref_name, '-ZMotu.') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -343,7 +343,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       IS_STABLE: ${{ !contains(inputs.tag || github.ref_name, '-') }}
-      FORK_RELEASE: ${{ contains(inputs.tag || github.ref_name, '-ZMotu.') }}
+      FORK_RELEASE: ${{ contains(inputs.tag || github.ref_name, '-M.') || contains(inputs.tag || github.ref_name, '-ZMotu.') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -387,11 +387,25 @@ jobs:
           TAG: ${{ env.RELEASE_TAG }}
         run: |
           version=$(jq -r '.artifacts[0].version' dist/manifest.json)
+          dart run tool/changelog.dart fork-notes --tag "$TAG" --out fork_changes.md
           sed \
             -e "s|TAG|$TAG|g" \
             -e "s|VERSION|$version|g" \
             -e "s|REPOSITORY|$GITHUB_REPOSITORY|g" \
-            ./.github/release_template.md > release.md
+            ./.github/release_template.md > release.md.tmp
+          python3 - <<'PY'
+          from pathlib import Path
+
+          template = Path("release.md.tmp").read_text(encoding="utf-8")
+          changes = Path("fork_changes.md").read_text(encoding="utf-8").strip()
+          marker = "<!-- fork:changes -->"
+          if marker not in template:
+              raise SystemExit(f"missing release template marker: {marker}")
+          Path("release.md").write_text(
+              template.replace(marker, changes, 1),
+              encoding="utf-8",
+          )
+          PY
 
       - name: Check every file the release is looked up by
         run: dart run tool/package.dart check dist
