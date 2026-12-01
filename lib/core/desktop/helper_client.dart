@@ -452,12 +452,17 @@ final class HelperClient {
 
 enum _StopPhase { notSent, connecting, awaitingHeaders, readingBody }
 
+/// What the client can actually know about a stop reaching the Helper.
+///
+/// A socket write is not observable here. Between handing the request to the
+/// adapter and seeing a reply, "unknown" is the strongest honest claim.
+enum _StopDelivery { notAttempted, unknown, confirmed }
+
 /// What became of one stop, recorded by whoever can actually observe it.
 final class _StopNote {
   static const key = 'flclash.helper.stopNote';
 
-  var exchange = false;
-  var sent = false;
+  var adapterEntered = false;
   var headers = false;
   var classified = false;
 
@@ -467,8 +472,11 @@ final class _StopNote {
   Future<void> get settled => _settled.future;
   Future<void> get cut => _cut.future;
 
+  void enteredAdapter() {
+    adapterEntered = true;
+  }
+
   void receivedHeaders() {
-    sent = true;
     headers = true;
   }
 
@@ -494,8 +502,7 @@ final class _StopRequest {
   final Dio _dio;
   final Stopwatch _watch = Stopwatch()..start();
   var phase = _StopPhase.notSent;
-  var delivered = false;
-  var _written = false;
+  var delivery = _StopDelivery.notAttempted;
 
   Duration get deadline {
     final left = budget - _watch.elapsed;
@@ -572,7 +579,9 @@ final class _StopRequest {
           }
         },
         onError: (Object error, StackTrace stackTrace) {
-          unawaited(note.settled.whenComplete(classify));
+          // Classify now: delaying until the socket settles leaves the stale
+          // pre-adapter phase in the error the caller sees at the deadline.
+          classify();
           if (!settled.isCompleted) {
             settled.completeError(error, stackTrace);
           }
@@ -593,7 +602,7 @@ final class _StopRequest {
   }
 
   void afterHeaders() {
-    delivered = true;
+    delivery = _StopDelivery.confirmed;
     phase = _StopPhase.readingBody;
     if (expired) {
       _exhausted();
@@ -606,18 +615,22 @@ final class _StopRequest {
     }
   }
 
-  /// A request that was never written cannot have reached the Helper.
+  /// Only a reply can confirm delivery; everything earlier is either
+  /// not attempted or unknown. No socket-write claim is made here.
   void _mark(_StopNote note) {
-    _written = _written || note.sent;
-    final reached = note.sent || note.headers;
-    delivered = delivered || reached;
-    phase = note.headers
-        ? _StopPhase.readingBody
-        : reached
-        ? _StopPhase.awaitingHeaders
-        : note.exchange
-        ? _StopPhase.connecting
-        : _StopPhase.notSent;
+    if (note.headers) {
+      phase = _StopPhase.readingBody;
+      delivery = _StopDelivery.confirmed;
+    } else if (note.adapterEntered) {
+      phase = _StopPhase.awaitingHeaders;
+      delivery = _StopDelivery.unknown;
+    } else if (phase == _StopPhase.connecting) {
+      // Dio started connecting, but the adapter never took over.
+      delivery = _StopDelivery.notAttempted;
+    } else {
+      phase = _StopPhase.notSent;
+      delivery = _StopDelivery.notAttempted;
+    }
   }
 
   Never _exhausted() => throw _exhaustedError();
@@ -629,8 +642,7 @@ final class _StopRequest {
           'Helper did not stop the Core within ${budget.inMilliseconds} ms',
       details: {
         'phase': phase.name,
-        'delivered': delivered,
-        'sent': _written,
+        'delivery': delivery.name,
         'budgetMs': budget.inMilliseconds,
         'elapsedMs': _watch.elapsedMilliseconds,
       },
@@ -671,8 +683,8 @@ final class _StopProbe implements HttpClientAdapter {
     if (note is! _StopNote) {
       return _inner.fetch(options, requestStream, cancelFuture);
     }
-    // Dio hands the request over before the socket has written a byte.
-    note.exchange = true;
+    // The adapter owns the request now; no socket-write claim is possible.
+    note.enteredAdapter();
     final settled = Completer<ResponseBody>();
     unawaited(
       _inner

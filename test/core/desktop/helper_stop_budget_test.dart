@@ -11,160 +11,222 @@ const _sessionId = '0123456789abcdef0123456789abcdef';
 /// How much a stop may overshoot the deadline it was given.
 const _slack = Duration(milliseconds: 300);
 
+final class _RealHttpOverrides extends HttpOverrides {
+  _RealHttpOverrides._();
+
+  static final instance = _RealHttpOverrides._();
+
+  // Calling the base implementation bypasses any mock installed globally;
+  // calling HttpClient() here would recurse into this same override.
+  @override
+  // ignore: unnecessary_overrides
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context);
+}
+
+/// Runs [body] with a real HttpClient in its own zone.
+///
+/// Widget bindings may install a mock client through [HttpOverrides.global].
+/// A zone override keeps these socket tests real without changing that global
+/// state. In the parent zone, [HttpOverrides.current] reflects the global value.
+Future<T> _realHttp<T>(Future<T> Function() body) async {
+  final parent = HttpOverrides.current;
+  try {
+    return await HttpOverrides.runZoned(
+      body,
+      createHttpClient: (context) =>
+          _RealHttpOverrides.instance.createHttpClient(context),
+    );
+  } finally {
+    expect(
+      HttpOverrides.current,
+      same(parent),
+      reason: 'a zoned test must not change the global HttpOverrides',
+    );
+  }
+}
+
 void main() {
   test('a stop that answers in time returns the Helper answer', () async {
-    final helper = await _HelperServer.start();
-    addTearDown(helper.close);
-    helper.answerAfter = const Duration(milliseconds: 50);
+    final parent = HttpOverrides.current;
+    await _realHttp(() async {
+      // The shared isolate may have a mock installed globally; these tests
+      // must observe the zoned override instead.
+      expect(identical(HttpOverrides.current, parent), isFalse);
 
-    final watch = Stopwatch()..start();
-    final response = await helper.client().stop(_sessionId);
-    watch.stop();
+      final helper = await _HelperServer.start();
+      addTearDown(helper.close);
+      helper.answerAfter = const Duration(milliseconds: 50);
 
-    expect(response.stopped, isTrue);
-    expect(watch.elapsed, lessThan(HelperClient.stopTimeout));
+      final watch = Stopwatch()..start();
+      final response = await helper.client().stop(_sessionId);
+      watch.stop();
+
+      expect(response.stopped, isTrue);
+      expect(watch.elapsed, lessThan(HelperClient.stopTimeout));
+    });
   });
 
   test('a stop with no budget left never reaches the Helper', () async {
-    final helper = await _HelperServer.start();
-    addTearDown(helper.close);
+    await _realHttp(() async {
+      final helper = await _HelperServer.start();
+      addTearDown(helper.close);
 
-    final watch = Stopwatch()..start();
-    final error = await _stopError(
-      helper.client(),
-      _sessionId,
-      timeout: Duration.zero,
-    );
-    watch.stop();
+      final watch = Stopwatch()..start();
+      final error = await _stopError(
+        helper.client(),
+        _sessionId,
+        timeout: Duration.zero,
+      );
+      watch.stop();
 
-    expect(watch.elapsed, lessThan(_slack));
-    expect(error.phase, 'notSent');
-    expect(error.delivered, isFalse);
-    expect(helper.requests, isEmpty);
+      expect(watch.elapsed, lessThan(_slack));
+      expect(error.phase, 'notSent');
+      expect(error.delivery, 'notAttempted');
+      expect(helper.requests, isEmpty);
+    });
   });
 
   test('a stop below the connect reserve sends nothing', () async {
-    final helper = await _HelperServer.start();
-    addTearDown(helper.close);
+    await _realHttp(() async {
+      final helper = await _HelperServer.start();
+      addTearDown(helper.close);
 
-    final watch = Stopwatch()..start();
-    final error = await _stopError(
-      helper.client(),
-      _sessionId,
-      timeout: const Duration(milliseconds: 200),
-    );
-    watch.stop();
+      final watch = Stopwatch()..start();
+      final error = await _stopError(
+        helper.client(),
+        _sessionId,
+        timeout: const Duration(milliseconds: 200),
+      );
+      watch.stop();
 
-    expect(watch.elapsed, lessThan(_slack));
-    expect(error.phase, 'notSent');
-    expect(helper.requests, isEmpty);
+      expect(watch.elapsed, lessThan(_slack));
+      expect(error.phase, 'notSent');
+      expect(error.delivery, 'notAttempted');
+      expect(helper.requests, isEmpty);
+    });
   });
 
-  test('a connect that outlives the budget is reported as unsent', () async {
-    final client = HelperClient(
-      dio: _stalledDio(const Duration(seconds: 5)),
-      baseUrl: 'http://127.0.0.1:1',
-    );
+  test('a transport that never answers is reported as unknown', () async {
+    await _realHttp(() async {
+      final client = HelperClient(
+        dio: _stalledDio(const Duration(seconds: 5)),
+        baseUrl: 'http://127.0.0.1:1',
+      );
 
-    final watch = Stopwatch()..start();
-    final error = await _stopError(
-      client,
-      _sessionId,
-      timeout: const Duration(seconds: 1),
-    );
-    watch.stop();
+      final watch = Stopwatch()..start();
+      final error = await _stopError(
+        client,
+        _sessionId,
+        timeout: const Duration(seconds: 1),
+      );
+      watch.stop();
 
-    _expectEndedAt(watch.elapsed, const Duration(seconds: 1));
-    expect(error.phase, 'connecting');
-    expect(error.delivered, isFalse);
+      _expectEndedAt(watch.elapsed, const Duration(seconds: 1));
+      expect(error.phase, 'awaitingHeaders');
+      expect(error.delivery, 'unknown');
+    });
   });
 
-  // The Helper accepts the connection and then says nothing.
+  // The Helper accepts the connection and then says nothing. The client
+  // cannot see the server-side request count, so unknown is all it may claim.
   test('a Helper that goes quiet costs the whole budget, no more', () async {
-    final helper = await _HelperServer.start();
-    addTearDown(helper.close);
-    helper.answerAfter = const Duration(seconds: 5);
+    await _realHttp(() async {
+      final helper = await _HelperServer.start();
+      addTearDown(helper.close);
+      helper.answerAfter = const Duration(seconds: 5);
 
-    final watch = Stopwatch()..start();
-    final error = await _stopError(
-      helper.client(),
-      _sessionId,
-      timeout: const Duration(seconds: 1),
-    );
-    watch.stop();
+      final watch = Stopwatch()..start();
+      final error = await _stopError(
+        helper.client(),
+        _sessionId,
+        timeout: const Duration(seconds: 1),
+      );
+      watch.stop();
 
-    _expectEndedAt(watch.elapsed, const Duration(seconds: 1));
-    expect(error.phase, anyOf('connecting', 'awaitingHeaders'));
-    expect(error.delivered, isFalse);
-    expect(helper.requests, hasLength(1));
+      _expectEndedAt(watch.elapsed, const Duration(seconds: 1));
+      expect(helper.requests, hasLength(1));
+      expect(error.phase, 'awaitingHeaders');
+      expect(error.delivery, 'unknown');
+    });
   });
 
-  // Only the body outruns the budget; a cancellation can land mid-write,
-  // so either stage past the headers is accepted.
+  // Only the body outruns the budget; the headers already confirmed delivery.
   test('a body that trickles past the budget ends the stop on time', () async {
-    final helper = await _HelperServer.start();
-    addTearDown(helper.close);
-    helper.trickle = true;
+    await _realHttp(() async {
+      final helper = await _HelperServer.start();
+      addTearDown(helper.close);
+      helper.trickle = true;
 
-    final watch = Stopwatch()..start();
-    final error = await _stopError(
-      helper.client(),
-      _sessionId,
-      timeout: const Duration(seconds: 1),
-    );
-    watch.stop();
+      final watch = Stopwatch()..start();
+      final error = await _stopError(
+        helper.client(),
+        _sessionId,
+        timeout: const Duration(seconds: 1),
+      );
+      watch.stop();
 
-    _expectEndedAt(watch.elapsed, const Duration(seconds: 1));
-    expect(error.phase, anyOf('awaitingHeaders', 'readingBody'));
-    expect(error.delivered, isTrue);
+      _expectEndedAt(watch.elapsed, const Duration(seconds: 1));
+      expect(error.phase, 'readingBody');
+      expect(error.delivery, 'confirmed');
+    });
   });
 
   test('a budget above the Helper cap is still the Helper cap', () async {
-    final helper = await _HelperServer.start();
-    addTearDown(helper.close);
-    helper.answerAfter = const Duration(seconds: 8);
+    await _realHttp(() async {
+      final helper = await _HelperServer.start();
+      addTearDown(helper.close);
+      helper.answerAfter = const Duration(seconds: 8);
 
-    final watch = Stopwatch()..start();
-    final error = await _stopError(
-      helper.client(),
-      _sessionId,
-      timeout: const Duration(seconds: 10),
-    );
-    watch.stop();
+      final watch = Stopwatch()..start();
+      final error = await _stopError(
+        helper.client(),
+        _sessionId,
+        timeout: const Duration(seconds: 10),
+      );
+      watch.stop();
 
-    expect(error.code, 'transportError');
-    expect(error.budget, HelperClient.stopTimeout.inMilliseconds);
-    _expectEndedAt(watch.elapsed, HelperClient.stopTimeout);
+      expect(error.code, 'transportError');
+      expect(error.budget, HelperClient.stopTimeout.inMilliseconds);
+      expect(error.delivery, 'unknown');
+      _expectEndedAt(watch.elapsed, HelperClient.stopTimeout);
+    });
   }, timeout: const Timeout(Duration(seconds: 30)));
 
   // The Helper keeps its own clock: a client giving up cancels nothing.
   test('the Helper finishes a stop the client gave up on', () async {
-    final helper = await _HelperServer.start();
-    addTearDown(helper.close);
-    helper.answerAfter = const Duration(seconds: 2);
+    await _realHttp(() async {
+      final helper = await _HelperServer.start();
+      addTearDown(helper.close);
+      helper.answerAfter = const Duration(seconds: 2);
 
-    final error = await _stopError(
-      helper.client(),
-      _sessionId,
-      timeout: const Duration(milliseconds: 600),
-    );
+      final error = await _stopError(
+        helper.client(),
+        _sessionId,
+        timeout: const Duration(milliseconds: 600),
+      );
 
-    expect(error.phase, anyOf('connecting', 'awaitingHeaders'));
-    expect(helper.completed, isEmpty);
-    await helper.finished;
-    expect(helper.completed, hasLength(1));
-    expect(helper.sawDisconnectBeforeDone, isFalse);
+      expect(error.phase, 'awaitingHeaders');
+      expect(error.delivery, 'unknown');
+      expect(helper.completed, isEmpty);
+      await helper.finished;
+      expect(helper.completed, hasLength(1));
+      expect(helper.failures, isEmpty);
+      expect(helper.sawDisconnectBeforeDone, isFalse);
+    });
   });
 
   test('a Helper refusal stays a refusal, not a timeout', () async {
-    final helper = await _HelperServer.start();
-    addTearDown(helper.close);
-    helper.status = HttpStatus.conflict;
-    helper.body = {'sessionId': _sessionId, 'reason': 'sessionMismatch'};
+    await _realHttp(() async {
+      final helper = await _HelperServer.start();
+      addTearDown(helper.close);
+      helper.status = HttpStatus.conflict;
+      helper.body = {'sessionId': _sessionId, 'reason': 'sessionMismatch'};
 
-    final error = await _stopError(helper.client(), _sessionId);
+      final error = await _stopError(helper.client(), _sessionId);
 
-    expect(error.code, 'sessionMismatch');
+      expect(error.code, 'sessionMismatch');
+    });
   });
 }
 
@@ -201,7 +263,7 @@ Dio _stalledDio(Duration connectDelay) {
 extension on HelperException {
   String get phase => (details as Map)['phase'] as String;
 
-  bool get delivered => (details as Map)['delivered'] as bool;
+  String get delivery => (details as Map)['delivery'] as String;
 
   int get budget => (details as Map)['budgetMs'] as int;
 }
@@ -223,6 +285,7 @@ final class _HelperServer {
 
   /// Requests whose handler finished, and whether the client was already gone.
   final List<String> completed = [];
+  final List<Object> failures = [];
   bool sawDisconnectBeforeDone = false;
   Completer<void>? _finished;
   Future<void> get finished => (_finished ??= Completer<void>()).future;
@@ -247,21 +310,26 @@ final class _HelperServer {
 
   /// The delay starts on arrival, so a later cancellation cannot rewind it.
   Future<void> _answer(HttpRequest request) async {
-    await request.drain<void>();
-    requests.add(request.uri.path);
-    if (answerAfter > Duration.zero) {
-      await Future<void>.delayed(answerAfter);
-    }
-    // On the wire only now, whatever a buffer accepted earlier.
-    if (holdReply) {
-      await request.response.flush();
-    }
-    final response = request.response;
+    final path = request.uri.path;
     try {
+      await request.drain<void>();
+      requests.add(path);
+      if (answerAfter > Duration.zero) {
+        await Future<void>.delayed(answerAfter);
+      }
+      final response = request.response;
+      // A flush commits the headers; set them first so the client sees the
+      // status and content type this handler chose, not the defaults.
       response.statusCode = status;
       response.headers.contentType = ContentType.json;
       if (trickle) {
         response.contentLength = 65536;
+      }
+      // On the wire only now, whatever a buffer accepted earlier.
+      if (holdReply) {
+        await response.flush();
+      }
+      if (trickle) {
         for (var sent = 0; sent < 4096; sent++) {
           response.write(' ');
           await response.flush();
@@ -272,11 +340,17 @@ final class _HelperServer {
       }
       await response.close();
     } on IOException {
-      // The client left first; the work above still ran to completion.
+      // Writing to a client that left is expected; the handler's own work has
+      // still finished. Anything else is a failure of the fixture itself.
       sawDisconnectBeforeDone = true;
+    } catch (error) {
+      failures.add(error);
+    } finally {
+      completed.add(path);
+      if (_finished != null && !_finished!.isCompleted) {
+        _finished!.complete();
+      }
     }
-    completed.add(request.uri.path);
-    _finished?.complete();
   }
 }
 
