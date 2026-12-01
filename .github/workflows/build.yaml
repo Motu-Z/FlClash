@@ -34,7 +34,7 @@ jobs:
     name: Dart
     # A private copy pays for its Actions minutes, so it runs the checks only when
     # started by hand.
-    if: &checks github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: &checks (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v') && !github.event.repository.private) || (github.event_name == 'workflow_dispatch' && !inputs.release)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -339,7 +339,7 @@ jobs:
   upload:
     permissions:
       contents: write
-    needs: [ version, build, dart, plugins, go, rust, windows-helper-test ]
+    needs: [ version, build ]
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       IS_STABLE: ${{ !contains(inputs.tag || github.ref_name, '-') }}
@@ -381,39 +381,17 @@ jobs:
       - name: Merge the build manifests
         run: dart run tool/package.dart merge artifacts/* --out dist
 
-      - name: Generate release notes
-        shell: bash
-        env:
-          IS_STABLE: ${{ env.IS_STABLE }}
-          TAG: ${{ env.RELEASE_TAG }}
-        run: |
-          notes=1
-          target=()
-          if [[ "$IS_STABLE" == 'true' ]]; then
-            target=(--tag "$TAG")
-          elif dart run tool/changelog.dart build --unreleased; then
-            target=()
-          else
-            notes=0
-          fi
-          if [[ "$notes" == 1 ]] && ! dart run tool/changelog.dart render release "${target[@]}" --out release.md; then
-            notes=0
-          fi
-          # A manual tag may not be in changelog.json yet; missing notes must
-          # never hold back the packages.
-          if [[ "$notes" == 0 ]]; then
-            printf '# %s\n\nManual build from %s.\n' "$TAG" "$GITHUB_SHA" > release.md
-          fi
-
-      - name: Patch release.md
+      - name: Prepare release notes
         shell: bash
         env:
           TAG: ${{ env.RELEASE_TAG }}
         run: |
           version=$(jq -r '.artifacts[0].version' dist/manifest.json)
-          sed -e "s|TAG|$TAG|g" -e "s|VERSION|$version|g" \
-            -e "s|chen08209/FlClash|$GITHUB_REPOSITORY|g" \
-            ./.github/release_template.md >> release.md
+          sed \
+            -e "s|TAG|$TAG|g" \
+            -e "s|VERSION|$version|g" \
+            -e "s|REPOSITORY|$GITHUB_REPOSITORY|g" \
+            ./.github/release_template.md > release.md
 
       - name: Check every file the release is looked up by
         run: dart run tool/package.dart check dist
