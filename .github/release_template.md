@@ -17,4 +17,4 @@ Windows 10 或更高版本。
 | x64 | [下载 .exe](https://github.com/REPOSITORY/releases/download/TAG/FlClash-VERSION-windows-amd64-setup.exe) | [下载 .zip](https://github.com/REPOSITORY/releases/download/TAG/FlClash-VERSION-windows-amd64-portable.zip) |
 | ARM64 | [下载 .exe](https://github.com/REPOSITORY/releases/download/TAG/FlClash-VERSION-windows-arm64-setup.exe) | [下载 .zip](https://github.com/REPOSITORY/releases/download/TAG/FlClash-VERSION-windows-arm64-portable.zip) |
 
-[SHA-256 校验文件](https://github.com/REPOSITORY/releases/download/TAG/FlClash-TAG-SHA256SUMS) · [更新清单](https://github.com/REPOSITORY/releases/download/TAG/manifest.json)
+[SHA-256 校验文件](https://github.com/REPOSITORY/releases/download/TAG/FlClash-VERSION-SHA256SUMS) · [更新清单](https://github.com/REPOSITORY/releases/download/TAG/manifest.json)
