@@ -57,7 +57,7 @@ const EXPECTED_CORE_SHA256: &str = env!("CORE_SHA256");
 const LOG_CAPACITY: usize = 100;
 const MAX_REQUEST_BODY_BYTES: u64 = 4096;
 const CORE_EXIT_TIMEOUT: Duration = Duration::from_millis(1500);
-const CORE_GRACEFUL_EXIT_TIMEOUT: Duration = Duration::from_millis(3000);
+const CORE_GRACEFUL_EXIT_TIMEOUT: Duration = Duration::from_secs(4);
 const CORE_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -131,28 +131,19 @@ impl ManagedCore {
         })
     }
 
+    /// Waits past the Core's own 3 s shutdown bound before killing it.
     fn terminate(&mut self) -> Result<(), Error> {
-        if self.request_exit() && self.wait_for_exit(CORE_GRACEFUL_EXIT_TIMEOUT)? {
-            return Ok(());
-        }
-        let _ = self.child.kill();
-        if self.wait_for_exit(CORE_EXIT_TIMEOUT)? {
-            return Ok(());
-        }
-        Err(Error::other("Core did not exit after termination"))
+        self.terminate_with(wait_for_exit, |child| child.kill())
     }
 
-    fn wait_for_exit(&mut self, timeout: Duration) -> Result<bool, Error> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            if self.child.try_wait()?.is_some() {
-                return Ok(true);
-            }
-            if Instant::now() >= deadline {
-                return Ok(false);
-            }
-            thread::sleep(CORE_EXIT_POLL_INTERVAL);
-        }
+    /// The same wait with both edges injected, so a stuck Core is testable.
+    fn terminate_with(
+        &mut self,
+        wait: impl Fn(&mut Child, Duration) -> Result<bool, Error>,
+        kill: impl Fn(&mut Child) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let _ = self.request_exit();
+        terminate_core(&mut self.child, wait, kill)
     }
 
     /// Only the TUN device dies with the process; SIGTERM lets the Core remove
@@ -166,6 +157,49 @@ impl ManagedCore {
     #[cfg(not(target_os = "linux"))]
     fn request_exit(&mut self) -> bool {
         false
+    }
+}
+
+/// Kills only after the wait, and confirms the exit afterwards. A wait that
+/// fails says nothing about the process, so the kill still runs.
+fn terminate_core(
+    child: &mut Child,
+    wait: impl Fn(&mut Child, Duration) -> Result<bool, Error>,
+    kill: impl Fn(&mut Child) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let mut notes: Vec<String> = Vec::new();
+    match wait(child, CORE_GRACEFUL_EXIT_TIMEOUT) {
+        Ok(true) => return Ok(()),
+        Ok(false) => {}
+        Err(error) => notes.push(format!("graceful wait: {error}")),
+    }
+    if let Err(error) = kill(child) {
+        notes.push(format!("kill: {error}"));
+    }
+    match wait(child, CORE_EXIT_TIMEOUT) {
+        Ok(true) => return Ok(()),
+        Ok(false) => {}
+        Err(error) => notes.push(format!("exit confirmation: {error}")),
+    }
+    if notes.is_empty() {
+        return Err(Error::other("Core did not exit after termination"));
+    }
+    Err(Error::other(format!(
+        "Core did not exit after termination: {}",
+        notes.join("; ")
+    )))
+}
+
+fn wait_for_exit(child: &mut Child, timeout: Duration) -> Result<bool, Error> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if child.try_wait()?.is_some() {
+            return Ok(true);
+        }
+        if Instant::now() >= deadline {
+            return Ok(false);
+        }
+        thread::sleep(CORE_EXIT_POLL_INTERVAL);
     }
 }
 
@@ -390,10 +424,18 @@ fn reap_exited_core(session_id: &str) {
 }
 
 fn release_managed_core(managed: &mut Option<ManagedCore>) -> Result<(), Error> {
+    release_managed_core_with(managed, ManagedCore::terminate)
+}
+
+/// The Core is forgotten only once its exit is confirmed.
+fn release_managed_core_with(
+    managed: &mut Option<ManagedCore>,
+    terminate: impl FnOnce(&mut ManagedCore) -> Result<(), Error>,
+) -> Result<(), Error> {
     let Some(core) = managed.as_mut() else {
         return Ok(());
     };
-    core.terminate()?;
+    terminate(core)?;
     *managed = None;
     Ok(())
 }
@@ -913,9 +955,31 @@ mod tests {
             .expect("spawn running Core")
     }
 
+    #[cfg(windows)]
+    fn spawn_core_that_exits_soon() -> Child {
+        let mut command = Command::new("cmd");
+        command.args(["/c", "ping -n 2 127.0.0.1 > nul & exit 7"]);
+        command
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn a Core that exits on its own")
+    }
+
     fn adopt_core(session_id: &str) {
         *lock_surviving_poison(&MANAGED_CORE) =
             Some(ManagedCore::adopt(session_id.to_string(), spawn_running_core()).unwrap());
+    }
+
+    fn wait_until_gone(child: &mut Child) -> std::process::ExitStatus {
+        let deadline = Instant::now() + CORE_EXIT_TIMEOUT;
+        loop {
+            if let Some(status) = child.try_wait().expect("poll Core") {
+                return status;
+            }
+            assert!(Instant::now() < deadline, "Core outlived the kill");
+            thread::sleep(CORE_EXIT_POLL_INTERVAL);
+        }
     }
 
     #[test]
@@ -1202,6 +1266,41 @@ mod tests {
         assert!(lock_surviving_poison(&MANAGED_CORE).is_none());
     }
 
+    // A client that gives up drops the request; the stop must not die with it.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_client_that_gives_up_does_not_cancel_the_stop() {
+        let _state = lock_process_state();
+        let session_id = "0123456789abcdef0123456789abcdef";
+        *lock_surviving_poison(&MANAGED_CORE) =
+            Some(ManagedCore::adopt(session_id.to_string(), spawn_core_that_exits_soon()).unwrap());
+
+        // The Core leaves on its own after about a second.
+        let abandoned = tokio::time::timeout(
+            Duration::from_millis(100),
+            stop_request(StopParams {
+                session_id: session_id.to_string(),
+            }),
+        )
+        .await;
+        assert!(
+            abandoned.is_err(),
+            "the stop answered before the client left"
+        );
+
+        let deadline = Instant::now() + CORE_GRACEFUL_EXIT_TIMEOUT;
+        loop {
+            if lock_surviving_poison(&MANAGED_CORE).is_none() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the stop died together with the client"
+            );
+            tokio::time::sleep(CORE_EXIT_POLL_INTERVAL).await;
+        }
+    }
+
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn stop_keeps_another_session_owned_and_running() {
@@ -1279,6 +1378,109 @@ mod tests {
 
         let status = core.child.try_wait().unwrap().expect("Core exited");
         assert_eq!(status.signal(), Some(libc::SIGKILL));
+    }
+
+    #[test]
+    fn terminate_kills_a_core_whose_exit_cannot_be_watched() {
+        let mut child = spawn_running_core();
+
+        let error = terminate_core(
+            &mut child,
+            |_, _| Err(Error::other("try_wait failed")),
+            |child| child.kill(),
+        )
+        .unwrap_err();
+
+        assert!(error.to_string().contains("try_wait failed"), "{error}");
+        let status = wait_until_gone(&mut child);
+        assert!(!status.success(), "Core was not killed: {status:?}");
+    }
+
+    #[test]
+    fn terminate_reports_a_core_that_never_confirms_its_exit() {
+        let mut child = spawn_running_core();
+
+        let error = terminate_core(&mut child, |_, _| Ok(false), |child| child.kill()).unwrap_err();
+
+        assert_eq!(error.to_string(), "Core did not exit after termination");
+        let status = wait_until_gone(&mut child);
+        assert!(!status.success(), "Core was not killed: {status:?}");
+    }
+
+    // A stop that cannot confirm the exit may not clear the Core.
+    #[test]
+    fn a_failed_termination_keeps_the_managed_core() {
+        let mut managed = Some(
+            ManagedCore::adopt(
+                "0123456789abcdef0123456789abcdef".to_string(),
+                spawn_running_core(),
+            )
+            .unwrap(),
+        );
+        // Refusing to wait stands for a Core that cannot be confirmed gone.
+        let outcome = release_managed_core_with(&mut managed, |core| {
+            core.terminate_with(|_, _| Ok(false), |child| child.kill())
+        });
+
+        assert!(outcome.is_err(), "the Core was reported as stopped");
+        let mut core = managed.expect("the Core was dropped after a failed stop");
+        assert_eq!(core.session_id, "0123456789abcdef0123456789abcdef");
+        let _ = core.child.kill();
+        wait_until_gone(&mut core.child);
+    }
+
+    #[test]
+    fn terminate_reports_a_failed_kill_after_the_wait_that_failed_first() {
+        let mut child = spawn_running_core();
+
+        let error = terminate_core(
+            &mut child,
+            |_, _| Err(Error::other("try_wait failed")),
+            |_| Err(Error::other("kill denied")),
+        )
+        .unwrap_err();
+
+        let message = error.to_string();
+        assert!(message.contains("try_wait failed"), "{message}");
+        assert!(message.contains("kill denied"), "{message}");
+        let _ = child.kill();
+        wait_until_gone(&mut child);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn terminate_waits_for_a_windows_core_that_exits_after_its_peer_is_gone() {
+        let mut core = ManagedCore::adopt(
+            "0123456789abcdef0123456789abcdef".to_string(),
+            spawn_core_that_exits_soon(),
+        )
+        .unwrap();
+
+        core.terminate().unwrap();
+
+        let status = core.child.try_wait().unwrap().expect("Core exited");
+        assert_eq!(
+            status.code(),
+            Some(7),
+            "Core was killed instead of being left to exit: {status:?}"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn terminate_kills_a_windows_core_that_outlives_the_graceful_timeout() {
+        let mut core = ManagedCore::adopt(
+            "0123456789abcdef0123456789abcdef".to_string(),
+            spawn_running_core(),
+        )
+        .unwrap();
+
+        let started = Instant::now();
+        core.terminate().unwrap();
+
+        assert!(started.elapsed() >= CORE_GRACEFUL_EXIT_TIMEOUT);
+        let status = core.child.try_wait().unwrap().expect("Core exited");
+        assert!(!status.success(), "Core was not killed: {status:?}");
     }
 
     #[cfg(windows)]
