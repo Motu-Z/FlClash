@@ -300,5 +300,40 @@ void main() {
       expect(notes, contains('Fix fork regression'));
       expect(notes, isNot(contains('Add fork feature')));
     });
+
+    test('diffs against a remote-tracking upstream branch a clone has', () {
+      final base = run(['rev-parse', 'HEAD']);
+      run(['update-ref', 'refs/remotes/origin/upstream-main', base]);
+      commit('feat(win): add a window feature');
+      commit('fix(win): fix the window feature');
+
+      final notes = buildForkReleaseNotes(git, tag: 'v1.2.0-M.1');
+
+      expect(notes, contains('Add a window feature'));
+      expect(notes, contains('Fix the window feature'));
+      expect(notes, isNot(contains('Add the panel')));
+    });
+
+    test('says nothing when the clone has no baseline at all', () {
+      final bare = Directory.systemTemp.createTempSync(
+        'flclash-changelog-bare-',
+      );
+      addTearDown(() => bare.deleteSync(recursive: true));
+      for (final arguments in [
+        ['init', '--quiet', '--initial-branch=main'],
+        ['config', 'user.email', 'changelog-test@example.com'],
+        ['config', 'user.name', 'Changelog test'],
+        ['commit', '--allow-empty', '--quiet', '--message', 'feat: upstream'],
+      ]) {
+        Process.runSync('git', arguments, workingDirectory: bare.path);
+      }
+
+      final notes = buildForkReleaseNotes(
+        Git(workingDirectory: bare.path),
+        tag: 'v0.0.1-M.1',
+      );
+
+      expect(notes, isEmpty);
+    });
   });
 }

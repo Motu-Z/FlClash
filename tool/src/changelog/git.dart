@@ -57,9 +57,7 @@ class VersionTag implements Comparable<VersionTag> {
       return null;
     }
     final fork = match.group(4);
-    final revision = match.group(5) == null
-        ? null
-        : int.parse(match.group(5)!);
+    final revision = match.group(5) == null ? null : int.parse(match.group(5)!);
     return VersionTag(
       name: name.trim(),
       major: int.parse(match.group(1)!),
@@ -135,17 +133,24 @@ class Git {
     revision: revision,
   ).where((tag) => tag.isForkRelease).toList();
 
-  String? mergeBase(String a, String b) {
-    final result = Process.runSync('git', [
-      'merge-base',
-      a,
-      b,
-    ], workingDirectory: workingDirectory);
-    if (result.exitCode != 0) {
-      return null;
+  String? mergeBase(String a, String b) => mergeBaseWith(a, [b]);
+
+  String? mergeBaseWith(String a, List<String> refs) {
+    for (final ref in refs) {
+      final result = Process.runSync('git', [
+        'merge-base',
+        a,
+        ref,
+      ], workingDirectory: workingDirectory);
+      if (result.exitCode != 0) {
+        continue;
+      }
+      final value = (result.stdout as String).trim();
+      if (value.isNotEmpty) {
+        return value;
+      }
     }
-    final value = (result.stdout as String).trim();
-    return value.isEmpty ? null : value;
+    return null;
   }
 
   bool tagExists(String name) =>

@@ -167,8 +167,19 @@ String buildForkReleaseNotes(
       git.tagIsReachable(parsed.upstreamTag)) {
     from = parsed.upstreamTag;
   }
-  from ??= git.mergeBase('HEAD', 'upstream-main');
+  from ??= git.mergeBaseWith('HEAD', const [
+    'upstream-main',
+    'origin/upstream-main',
+    'refs/remotes/origin/upstream-main',
+    'upstream/main',
+    'origin/upstream/main',
+  ]);
   from ??= git.stableTags().firstOrNull?.name;
+  // Without a baseline every commit in the clone would read as a fork change,
+  // which is worse than saying nothing.
+  if (from == null) {
+    return '';
+  }
   final to = git.tagExists(tag) ? tag : 'HEAD';
   final commits = git.commits(from: from, to: to);
   final parser = ChangelogParser();

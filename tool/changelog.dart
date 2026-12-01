@@ -151,7 +151,11 @@ int _forkNotes(String root, ArgResults command) {
   final forkFile = resolve(root, forkChangelogMarkdownPath);
   final markdown = forkFile.existsSync() ? forkFile.readAsStringSync() : null;
   final output =
-      '${buildForkReleaseNotes(Git(workingDirectory: root), tag: tag.trim(), forkChangelogMarkdown: markdown)}\n';
+      '${buildForkReleaseNotes(
+        Git(workingDirectory: root),
+        tag: tag.trim(),
+        forkChangelogMarkdown: markdown,
+      )}\n';
   final out = command.option('out');
   if (out == null) {
     stdout.write(output);
