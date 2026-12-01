@@ -371,6 +371,11 @@ final class HelperClient {
           (error.type == DioExceptionType.cancel && request.expired)) {
         return null;
       }
+      // A response is an answer, not a transport failure: keep the Helper's
+      // own status/code mapping so lease decisions still see it.
+      if (response != null) {
+        return _mapDioException(error, operation: 'stop');
+      }
     }
     return HelperException(
       code: 'transportError',

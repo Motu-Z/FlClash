@@ -266,6 +266,21 @@ void main() {
     expect(error.delivery, 'confirmed');
   });
 
+  test('a Helper failure code survives a stop', () async {
+    final helper = await _HelperServer.start();
+    addTearDown(helper.close);
+    helper.status = HttpStatus.conflict;
+    helper.body = {
+      'code': 'coreStopFailed',
+      'message': 'Helper could not stop the Core',
+    };
+
+    final error = await _stopError(helper.client(), _sessionId);
+
+    expect(error.code, 'coreStopFailed');
+    expect(helper.statuses, [HttpStatus.conflict]);
+  });
+
   test('a Helper refusal stays a refusal, not a timeout', () async {
     final helper = await _HelperServer.start();
     addTearDown(helper.close);
