@@ -42,7 +42,7 @@ function structuredData(t, page) {
     description: t.pageDescription,
     inLanguage: page.locale,
     applicationCategory: 'UtilitiesApplication',
-    operatingSystem: 'Android, Windows, macOS, Linux',
+    operatingSystem: 'Windows',
     image: `${siteUrl}preview.png`,
     downloadUrl: `${REPO}/releases/latest`,
     ...(latest ? { softwareVersion: latest.version, dateModified: latest.date || undefined } : {}),

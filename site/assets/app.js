@@ -1,8 +1,8 @@
 (() => {
   'use strict';
 
-  const PLATFORMS = ['android', 'windows', 'macos', 'linux'];
-  const PLATFORM_NAMES = { android: 'Android', windows: 'Windows', macos: 'macOS', linux: 'Linux' };
+  const PLATFORMS = ['windows'];
+  const PLATFORM_NAMES = { windows: 'Windows' };
   const PAGE = 15;
   const { REPO, FIRST_PAGE, parseChangelog, translate, formatDate, changelogMeta, timelineHtml } =
     globalThis.FlClashSite;
@@ -14,9 +14,9 @@
 
   const state = {
     lang: root.lang.startsWith('zh') ? 'zh' : 'en',
-    platform: 'android',
+    platform: 'windows',
     arch: 'x64',
-    detected: { platform: null, arch: 'x64', ios: false },
+    detected: { platform: null, arch: 'x64' },
     platformChosen: false,
     release: null,
     releaseFailed: false,
@@ -56,11 +56,6 @@
 
   const ICON_DOWN =
     '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 3.5v11m0 0-4.5-4.5m4.5 4.5 4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const ICON_COPY =
-    '<svg class="ico-copy" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><rect x="6.75" y="6.75" width="9.5" height="9.5" rx="2.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M13.25 4.75v-.5a1.5 1.5 0 0 0-1.5-1.5h-6.5a2.5 2.5 0 0 0-2.5 2.5v6.5a1.5 1.5 0 0 0 1.5 1.5h.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
-  const ICON_CHECK =
-    '<svg class="ico-check" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="m4.5 10.5 3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
   function rise(node, index) {
     if (reducedMotion.matches || !node.animate) return;
     node.animate([{ opacity: 0, translate: '0 14px' }, { opacity: 1, translate: '0 0' }], {
@@ -94,32 +89,11 @@
   }
 
   function buildsFor(platform, arch) {
-    switch (platform) {
-      case 'android':
-        return [
-          { id: 'android-arm64.apk', kind: 'APK', title: 'arm64-v8a', note: 'noteAndroidArm64', rec: true },
-          { id: 'android-armv7.apk', kind: 'APK', title: 'armeabi-v7a', note: 'noteAndroidArm32' },
-          { id: 'android-amd64.apk', kind: 'APK', title: 'x86_64', note: 'noteAndroidX64' },
-        ];
-      case 'windows':
-        return [
-          { id: `windows-${goArch(arch)}-setup.exe`, kind: 'EXE', titleKey: 'winSetup', note: 'noteWinSetup', rec: true },
-          { id: `windows-${goArch(arch)}-portable.zip`, kind: 'ZIP', titleKey: 'winPortable', note: 'noteWinPortable' },
-        ];
-      case 'macos':
-        return [
-          { id: 'macos-arm64.dmg', kind: 'DMG', title: 'Apple Silicon', note: 'noteMacArm', rec: arch === 'arm64' },
-          { id: 'macos-amd64.dmg', kind: 'DMG', title: 'Intel', note: 'noteMacIntel', rec: arch !== 'arm64' },
-        ];
-      case 'linux':
-        return [
-          { id: `linux-${goArch(arch)}.deb`, kind: 'DEB', title: 'Debian / Ubuntu', short: '.deb', note: 'noteDeb', rec: true },
-          { id: `linux-${goArch(arch)}.rpm`, kind: 'RPM', title: 'Fedora / openSUSE', short: '.rpm', note: 'noteRpm' },
-          { id: `linux-${goArch(arch)}.AppImage`, kind: 'APPIMAGE', title: 'AppImage', note: 'noteAppImage' },
-        ];
-      default:
-        return [];
-    }
+    if (platform !== 'windows') return [];
+    return [
+      { id: `windows-${goArch(arch)}-setup.exe`, kind: 'EXE', titleKey: 'winSetup', note: 'noteWinSetup', rec: true },
+      { id: `windows-${goArch(arch)}-portable.zip`, kind: 'ZIP', titleKey: 'winPortable', note: 'noteWinPortable' },
+    ];
   }
 
   // tool/package.dart check parses these names from this file to hold each release to them.
@@ -149,43 +123,19 @@
     });
   }
 
-  function isIos() {
-    const ua = navigator.userAgent;
-    return /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
-  }
-
   function platformFromAgent() {
-    const ua = navigator.userAgent;
-    if (/android/i.test(ua)) return 'android';
-    if (isIos()) return null;
-    if (/windows/i.test(ua)) return 'windows';
-    if (/macintosh|mac os x/i.test(ua)) return 'macos';
-    if (/linux|x11|cros/i.test(ua)) return 'linux';
-    return null;
+    return /windows/i.test(navigator.userAgent) ? 'windows' : null;
   }
 
   async function detectDevice() {
-    const ua = navigator.userAgent;
-    const result = { platform: platformFromAgent(), arch: null, ios: isIos() };
-    if (/aarch64|arm64/i.test(ua)) result.arch = 'arm64';
+    let arch = null;
     try {
       const hints = await navigator.userAgentData?.getHighEntropyValues(['architecture']);
-      if (hints?.architecture === 'arm') result.arch = 'arm64';
-      else if (hints?.architecture === 'x86') result.arch = 'x64';
+      if (hints?.architecture === 'arm') arch = 'arm64';
+      else if (hints?.architecture === 'x86') arch = 'x64';
     } catch {}
-    if (result.platform === 'macos' && !result.arch) result.arch = guessMacArch();
-    if (!result.arch) result.arch = result.platform === 'macos' ? 'arm64' : 'x64';
-    return result;
-  }
-
-  function guessMacArch() {
-    try {
-      const gl = document.createElement('canvas').getContext('webgl');
-      const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
-      const renderer = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
-      if (/intel|amd|radeon|nvidia/i.test(renderer)) return 'x64';
-    } catch {}
-    return 'arm64';
+    if (!arch) arch = /aarch64|arm64/i.test(navigator.userAgent) ? 'arm64' : 'x64';
+    return { platform: platformFromAgent(), arch };
   }
 
   async function loadData() {
@@ -261,9 +211,8 @@
     const sub = $('#cta-sub');
     const note = $('#cta-note');
     $('#hero-platform').textContent = PLATFORM_NAMES[state.platform];
-    note.hidden = !state.detected.ios;
-    note.textContent = state.detected.ios ? t('ctaIos') : '';
-    const builds = state.detected.ios && !state.platformChosen ? [] : resolveBuilds(state.platform, state.arch);
+    note.hidden = true;
+    const builds = resolveBuilds(state.platform, state.arch);
     const pick = builds.find((b) => b.rec) || builds[0];
     if (!pick) {
       $('#cta-title').textContent = t('ctaChoose');
@@ -273,7 +222,7 @@
     }
     $('#cta-title').textContent = t('ctaDownload', PLATFORM_NAMES[state.platform]);
     const parts = [pick.short || pick.title];
-    if (state.platform === 'windows' || state.platform === 'linux') parts.unshift(state.arch === 'arm64' ? 'ARM64' : 'x64');
+    parts.unshift(state.arch === 'arm64' ? 'ARM64' : 'x64');
     if (pick.size) parts.push(formatSize(pick.size));
     sub.textContent = parts.join(' · ');
     sub.hidden = false;
@@ -336,7 +285,7 @@
           'p',
           { class: 'file-sub' },
           el('span', { class: 'note', text: t(build.note) }),
-          el('span', { class: 'kind', text: build.kind === 'APPIMAGE' ? 'AppImage' : build.kind }),
+          el('span', { class: 'kind', text: build.kind }),
           build.size ? el('span', { class: 'size', text: formatSize(build.size) }) : null,
           sha,
         ),
@@ -345,74 +294,20 @@
     );
   }
 
-  function commandBlock(text) {
-    return el(
-      'div',
-      { class: 'cmd' },
-      el('pre', {}, el('code', { text })),
-      el(
-        'button',
-        { class: 'copy', type: 'button', 'aria-label': t('copy'), onclick: (event) => copyText(text, event.currentTarget) },
-        svg(ICON_COPY),
-        svg(ICON_CHECK),
-      ),
-    );
-  }
-
-  function tip(titleKey, textKey, ...extra) {
-    return el('div', { class: 'tip' }, el('h3', { text: t(titleKey) }), el('p', { text: t(textKey) }), ...extra);
-  }
-
-  function extrasFor(platform) {
-    switch (platform) {
-      case 'android':
-        return [
-          tip(
-            'tipFdroidTitle',
-            'tipFdroid',
-            el(
-              'p',
-              {},
-              el('a', {
-                href: 'https://chen08209.github.io/FlClash-fdroid-repo/repo?fingerprint=789D6D32668712EF7672F9E58DEEB15FBD6DCEEC5AE7A4371EA72F2AAE8A12FD',
-                text: t('tipFdroidLink'),
-              }),
-            ),
-          ),
-          tip(
-            'tipIntentTitle',
-            'tipIntent',
-            commandBlock(
-              ['com.follow.clash.action.START', 'com.follow.clash.action.STOP', 'com.follow.clash.action.TOGGLE'].join(
-                '\n',
-              ),
-            ),
-          ),
-        ];
-      case 'macos':
-        return [tip('tipBrewTitle', 'tipBrew', commandBlock('brew tap chen08209/tap\nbrew install --cask flclash'))];
-      case 'linux':
-        return [tip('tipTrayTitle', 'tipTray')];
-      default:
-        return [];
-    }
-  }
-
   function renderPanel(withMotion) {
-    const hints = { android: 'hintAndroid', windows: 'hintWindows', macos: 'hintMacos', linux: 'hintLinux' };
-    $('#panel-hint').textContent = t(hints[state.platform]);
+    $('#panel-hint').textContent = t('hintWindows');
     $('#panel').setAttribute('aria-labelledby', `tab-${state.platform}`);
 
     const archSeg = $('#arch-seg');
-    archSeg.hidden = !(state.platform === 'windows' || state.platform === 'linux');
-    if (!archSeg.hidden) selectTab(archSeg, state.arch);
+    archSeg.hidden = false;
+    selectTab(archSeg, state.arch);
 
     const files = $('#files');
     files.replaceChildren(...resolveBuilds(state.platform, state.arch).map(fileRow));
     $('#dl-error').hidden = !state.releaseFailed;
     $('#dl-error').textContent = state.releaseFailed ? t('dlError') : '';
-    $('#extras').replaceChildren(...extrasFor(state.platform));
-    if (withMotion) [...files.children, ...$('#extras').children].forEach(rise);
+    $('#extras').replaceChildren();
+    if (withMotion) [...files.children].forEach(rise);
   }
 
   function setPlatform(platform) {
@@ -420,9 +315,7 @@
     const changed = platform !== state.platform;
     state.platform = platform;
     state.platformChosen = true;
-    if (platform === 'macos' || platform === 'windows' || platform === 'linux') {
-      state.arch = state.detected.platform === platform ? state.detected.arch : platform === 'macos' ? 'arm64' : 'x64';
-    }
+    state.arch = state.detected.platform === 'windows' ? state.detected.arch : 'x64';
     selectTab($('#platform-seg'), platform);
     renderCta();
     renderPanel(changed);
@@ -689,7 +582,7 @@
 
   async function start() {
     const carried = takeCarriedView();
-    state.platform = platformFromAgent() || 'android';
+    state.platform = 'windows';
     applyStaticText();
     selectTab($('#platform-seg'), state.platform);
     renderCta();
@@ -697,7 +590,7 @@
 
     const [device] = await Promise.all([detectDevice(), loadData()]);
     state.detected = device;
-    state.platform = device.platform || 'android';
+    state.platform = 'windows';
     state.arch = device.arch;
     if (PLATFORMS.includes(carried.platform)) {
       state.platform = carried.platform;

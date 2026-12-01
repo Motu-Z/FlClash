@@ -30,9 +30,7 @@ Future<void> _writeRelease(String directory) async {
     final context = PackageContext(
       root: Directory.current.path,
       os: os,
-      arch: os == ReleaseOs.android
-          ? ReleaseArch.universal
-          : ReleaseArch.values.byName(row['arch'] as String),
+      arch: ReleaseArch.values.byName(row['arch'] as String),
       line: ReleaseLine.dev,
       version: _version,
       channel: 'stable',
@@ -45,11 +43,7 @@ Future<void> _writeRelease(String directory) async {
       final plan = package.planTarget(
         context,
         target,
-        androidArches: const [
-          ReleaseArch.arm64,
-          ReleaseArch.armv7,
-          ReleaseArch.amd64,
-        ],
+        androidArches: const [],
       );
       for (final artifact in plan.artifacts) {
         File(
@@ -65,21 +59,10 @@ Future<void> _writeRelease(String directory) async {
 void main() {
   test('reads the names the site asks for from its script', () {
     expect(siteAssetNames(_read(siteScript), _version), [
-      'FlClash-0.9.5-android-arm64.apk',
-      'FlClash-0.9.5-android-armv7.apk',
-      'FlClash-0.9.5-android-amd64.apk',
       'FlClash-0.9.5-windows-amd64-setup.exe',
       'FlClash-0.9.5-windows-arm64-setup.exe',
       'FlClash-0.9.5-windows-amd64-portable.zip',
       'FlClash-0.9.5-windows-arm64-portable.zip',
-      'FlClash-0.9.5-macos-arm64.dmg',
-      'FlClash-0.9.5-macos-amd64.dmg',
-      'FlClash-0.9.5-linux-amd64.deb',
-      'FlClash-0.9.5-linux-arm64.deb',
-      'FlClash-0.9.5-linux-amd64.rpm',
-      'FlClash-0.9.5-linux-arm64.rpm',
-      'FlClash-0.9.5-linux-amd64.AppImage',
-      'FlClash-0.9.5-linux-arm64.AppImage',
       'FlClash-0.9.5-SHA256SUMS',
     ]);
   });
@@ -87,38 +70,25 @@ void main() {
   test('reads every link of the release notes template', () {
     final names = releaseNotesAssetNames(_read(releaseNotesTemplate), _version);
 
-    expect(names, hasLength(15));
-    expect(names.toSet(), hasLength(15));
+    expect(names, hasLength(4));
+    expect(names.toSet(), hasLength(4));
     expect(
       names,
       containsAll([
+        'FlClash-0.9.5-windows-amd64-setup.exe',
         'FlClash-0.9.5-windows-arm64-setup.exe',
+        'FlClash-0.9.5-windows-amd64-portable.zip',
         'FlClash-0.9.5-windows-arm64-portable.zip',
-        'FlClash-0.9.5-linux-arm64.AppImage',
-        'FlClash-0.9.5-linux-arm64.deb',
-        'FlClash-0.9.5-linux-arm64.rpm',
       ]),
     );
   });
 
-  test('reads both disk images of the Homebrew cask', () {
-    expect(homebrewAssetNames(_read(homebrewCaskTemplate), _version), [
-      'FlClash-0.9.5-macos-arm64.dmg',
-      'FlClash-0.9.5-macos-amd64.dmg',
-    ]);
-  });
-
-  test('lists each installer the updater downloads', () {
+  test('lists each Windows installer the updater downloads', () {
     expect(
       updaterAssetNames(_version),
       unorderedEquals([
-        'FlClash-0.9.5-android-arm64.apk',
-        'FlClash-0.9.5-android-armv7.apk',
-        'FlClash-0.9.5-android-amd64.apk',
         'FlClash-0.9.5-windows-amd64-setup.exe',
         'FlClash-0.9.5-windows-arm64-setup.exe',
-        'FlClash-0.9.5-macos-arm64.dmg',
-        'FlClash-0.9.5-macos-amd64.dmg',
       ]),
     );
   });
@@ -126,14 +96,7 @@ void main() {
   test('refuses a source that still holds a placeholder', () {
     expect(
       () => siteAssetNames(
-        _read(siteScript).replaceFirst('macos-arm64.dmg', r'macos-${arch}.dmg'),
-        _version,
-      ),
-      throwsA(isA<PackageError>()),
-    );
-    expect(
-      () => homebrewAssetNames(
-        _read(homebrewCaskTemplate).replaceFirst('FlClash-', 'FlClash-LINE-'),
+        _read(siteScript).replaceFirst(r'${goArch(arch)}', r'${arch}'),
         _version,
       ),
       throwsA(isA<PackageError>()),
@@ -173,7 +136,7 @@ void main() {
         sums
             .readAsLinesSync()
             .map((line) {
-              return line.endsWith('android-arm64.apk')
+              return line.endsWith('windows-amd64-setup.exe')
                   ? line.replaceRange(0, 64, '0' * 64)
                   : line;
             })
@@ -182,7 +145,7 @@ void main() {
 
       const failure =
           'in-app updater finds no matching sha256 for '
-          'FlClash-0.9.5-android-arm64.apk in FlClash-0.9.5-SHA256SUMS';
+          'FlClash-0.9.5-windows-amd64-setup.exe in FlClash-0.9.5-SHA256SUMS';
       expect(releaseContractFailures(Directory.current.path, temp.path), [
         failure,
       ]);
@@ -191,7 +154,7 @@ void main() {
     test('catches an installer left from an earlier run that neither list '
         'names', () async {
       await _writeRelease(temp.path);
-      const stale = 'FlClash-0.9.5-android-arm64.apk';
+      const stale = 'FlClash-0.9.5-windows-amd64-setup.exe';
       writeManifest(temp.path, [
         for (final entry in readManifest(temp.path))
           if (entry.name != stale) entry,

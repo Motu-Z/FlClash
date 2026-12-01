@@ -366,7 +366,7 @@ int _check(List<String> arguments) {
   if (failures.isNotEmpty) {
     throw PackageError(
       '${arguments.single} lacks ${failures.length} file(s) the site, '
-      'release notes, Homebrew cask or in-app updater look up by name',
+      'release notes or in-app updater look up by name',
     );
   }
   stdout.writeln('${arguments.single} serves every name it is looked up by');

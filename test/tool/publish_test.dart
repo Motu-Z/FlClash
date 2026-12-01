@@ -231,8 +231,6 @@ void main() {
 
     final announced = at('Post to Telegram');
     expect(announced, greaterThan(at('Release')));
-    expect(announced, greaterThan(at('Push to Homebrew tap')));
-    expect(announced, greaterThan(at('Push to fdroid repo')));
     expect(at('Delete superseded prereleases'), steps.length - 1);
   });
 
