@@ -10,7 +10,6 @@ import 'package:fl_clash/models/models.dart';
 import 'package:flutter/widgets.dart';
 
 const appName = 'FlClash';
-const zmotuEditionLabel = 'ZMotu Modified';
 const zmotuRevision = 3;
 const appHelperService = 'FlClashHelperService';
 const coreManifestName = 'manifest.json';

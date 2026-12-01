@@ -80,17 +80,31 @@ String installedVersionLabel(
   String builtTag = _builtReleaseTag,
 }) => ReleaseVersion.tryParse(builtTag)?.toString() ?? 'v$packageVersion';
 
-/// A build tagged `vX.Y.Z-ZMotu.N` already carries the fork revision, so only
-/// untagged (local or upstream) builds get one appended.
+/// A build tagged `vX.Y.Z-M.N` (or legacy `vX.Y.Z-ZMotu.N`) already carries
+/// the fork revision, so only untagged (local or upstream) builds get one
+/// appended.
 String zmotuVersionLabel(String baseVersionLabel) {
   final base = baseVersionLabel.split('+').first;
   if (_zmotuSuffix.hasMatch(base)) {
     return base;
   }
-  return '$base-ZMotu.$zmotuRevision';
+  return '$base-M.$zmotuRevision';
 }
 
-final _zmotuSuffix = RegExp(r'-ZMOTU\.[0-9]+$', caseSensitive: false);
+final _zmotuSuffix = RegExp(r'-(?:M|ZMotu)\.[0-9]+$', caseSensitive: false);
+
+/// Formats [versionLabel] for display on the About page, e.g.
+/// `v0.9.5-M.3` -> `0.9.5 · M.3`.
+String aboutVersionLabel(String versionLabel) {
+  final stripped = versionLabel.replaceFirst(RegExp('^v'), '');
+  final match = _zmotuSuffix.firstMatch(stripped);
+  if (match == null) {
+    return stripped;
+  }
+  final prefix = stripped.substring(0, match.start);
+  final suffix = stripped.substring(match.start + 1);
+  return '$prefix · $suffix';
+}
 
 /// The installed version as the update card sets it beside a tag without its
 /// leading `v`.

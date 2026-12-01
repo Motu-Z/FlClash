@@ -150,31 +150,44 @@ void main() {
   });
 
   group('ZMotu version label formatting', () {
-    test('appends ZMotu revision without altering base version semantics', () {
+    test('appends -M revision without altering base version semantics', () {
       expect(
         zmotuVersionLabel(installedVersionLabel('0.9.5+2026110401')),
-        'v0.9.5-ZMotu.$zmotuRevision',
+        'v0.9.5-M.$zmotuRevision',
       );
       expect(
         zmotuVersionLabel(installedVersionLabel('0.10.0+2027010101')),
-        'v0.10.0-ZMotu.$zmotuRevision',
+        'v0.10.0-M.$zmotuRevision',
       );
       expect(
         zmotuVersionLabel(
           installedVersionLabel('1.2.0', builtTag: 'v1.2.0-pre.3+1'),
         ),
-        'v1.2.0-pre.3-ZMotu.$zmotuRevision',
+        'v1.2.0-pre.3-M.$zmotuRevision',
       );
     });
 
-    test('keeps a fork tag as it is instead of appending twice', () {
+    test('keeps existing -M.N and legacy -ZMotu.N fork tags intact', () {
+      expect(
+        zmotuVersionLabel(
+          installedVersionLabel('0.9.5+2026110401', builtTag: 'v0.9.5-M.2'),
+        ),
+        'v0.9.5-M.2',
+      );
       expect(
         zmotuVersionLabel(
           installedVersionLabel('0.9.5+2026110401', builtTag: 'v0.9.5-ZMotu.2'),
         ),
         'v0.9.5-ZMotu.2',
       );
+      expect(zmotuVersionLabel('v0.9.5-M.7'), 'v0.9.5-M.7');
       expect(zmotuVersionLabel('v0.9.5-ZMotu.7'), 'v0.9.5-ZMotu.7');
+    });
+
+    test('formats About version label cleanly', () {
+      expect(aboutVersionLabel('v0.9.5-M.3'), '0.9.5 · M.3');
+      expect(aboutVersionLabel('v0.9.5-ZMotu.3'), '0.9.5 · ZMotu.3');
+      expect(aboutVersionLabel('v0.9.5'), '0.9.5');
     });
   });
 }

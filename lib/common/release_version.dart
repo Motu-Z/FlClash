@@ -78,13 +78,15 @@ final class ReleaseVersion implements Comparable<ReleaseVersion> {
 final _numeric = RegExp(r'^\d+$');
 
 int _compareIdentifier(String a, String b) {
-  final numberA = _numeric.hasMatch(a) ? BigInt.parse(a) : null;
-  final numberB = _numeric.hasMatch(b) ? BigInt.parse(b) : null;
+  final normA = a.toUpperCase() == 'ZMOTU' ? 'M' : a;
+  final normB = b.toUpperCase() == 'ZMOTU' ? 'M' : b;
+  final numberA = _numeric.hasMatch(normA) ? BigInt.parse(normA) : null;
+  final numberB = _numeric.hasMatch(normB) ? BigInt.parse(normB) : null;
   return switch ((numberA, numberB)) {
     (final x?, final y?) => x.compareTo(y),
     (_?, null) => -1,
     (null, _?) => 1,
-    _ => a.compareTo(b),
+    _ => normA.compareTo(normB),
   };
 }
 
