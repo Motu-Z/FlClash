@@ -68,6 +68,11 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      # The sqlite3 build hook downloads a prebuilt library from a GitHub
+      # release; a bad response there fails this job as a hash mismatch.
+      - name: Serve the pinned sqlite3 asset
+        run: bash tool/sqlite_asset_mirror.sh
+
       - name: Check format
         run: dart format --output=none --set-exit-if-changed lib test tool plugins
 
