@@ -166,5 +166,15 @@ void main() {
         'v1.2.0-pre.3-ZMotu.$zmotuRevision',
       );
     });
+
+    test('keeps a fork tag as it is instead of appending twice', () {
+      expect(
+        zmotuVersionLabel(
+          installedVersionLabel('0.9.5+2026110401', builtTag: 'v0.9.5-ZMotu.2'),
+        ),
+        'v0.9.5-ZMotu.2',
+      );
+      expect(zmotuVersionLabel('v0.9.5-ZMotu.7'), 'v0.9.5-ZMotu.7');
+    });
   });
 }

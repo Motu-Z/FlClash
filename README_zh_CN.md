@@ -1,135 +1,65 @@
-<div align="center">
+# FlClash — ZMotu Modified
 
-<img src="assets/images/icon.png" alt="FlClash" width="88">
-
-# FlClash
-
-基于 ClashMeta 的多平台代理客户端，简单易用，开源无广告。
+基于 [FlClash](https://github.com/chen08209/FlClash) 的 Windows 桌面修改版（`Motu-Z/FlClash`）。Mihomo 内核、订阅管理、TUN 模式与数据库结构沿用上游，以下改动均为增量，且只针对桌面使用场景。
 
 [English](README.md) · **简体中文**
 
-[![Release](https://img.shields.io/github/v/release/chen08209/FlClash?style=flat-square&label=release)](https://github.com/chen08209/FlClash/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/chen08209/FlClash/total?style=flat-square&logo=github)](https://github.com/chen08209/FlClash/releases)
-[![License](https://img.shields.io/github/license/chen08209/FlClash?style=flat-square)](LICENSE)
-[![Telegram](https://img.shields.io/badge/Telegram-channel-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/FlClash)
+## 本修改版新增
 
-[官网](https://chen08209.github.io/FlClash/zh) · [下载](#下载) · [更新日志](CHANGELOG.md) · [从源码构建](#从源码构建)
+- **应用代理页面（Windows）**：位于「工具 → 应用代理」。枚举运行中的进程并显示 PID、进程名、图标与完整 EXE 路径；同一路径的多个进程合并，同名不同路径的进程分开显示；可浏览添加未启动的 EXE 并持久化；路径失效时给出提示。每个应用通过 `PROCESS-PATH` 规则设置目标：默认、指定代理组、`DIRECT` 或 `BLOCK`。
+- **应用列表自动刷新**：进入页面立即扫描一次，页面可见时每 5 秒扫描一次；页面隐藏或应用挂起时停止定时器，返回时恢复并立即扫描。扫描不会并发；失败时保留上一次有效结果，且不重置搜索词与筛选状态。
+- **虚拟网卡名称自定义（Windows）**：在「网络 → TUN」新增「虚拟网卡名称」，写入 Mihomo 的 `tun.device`。保存前按 Windows 网卡命名规则校验长度与非法字符。
+- **修改版身份标识**：「关于」页面显示 `vX.Y.Z-ZMotu.N` 与 `ZMotu Modified` 徽标。
 
-</div>
+## Core 生命周期与停止流程（Windows 桌面）
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="snapshots/preview-dark.png">
-    <img alt="FlClash 在 MacBook 与手机上的仪表盘" src="snapshots/preview.png" width="92%">
-  </picture>
-</p>
+过去停止 Core 是「发出结束请求即视为成功」。现在改为让 Core 有机会自行清理：
 
-## 功能
+- 先重置 IPC 连接，再停止 Core，让 Go 侧收到 EOF 并执行自己的退出清理：listener 关闭、TUN listener 关闭、Wintun session 与适配器释放、WFP/AutoRedirect 拆除、网络接口监控停止。
+- Direct 启动方式最多等待 4 秒优雅退出，超时才强制结束，并且只有在进程确实消失后才报告 `stopped`。
+- Helper 同样等待 4 秒，超时强制结束并在 1.5 秒内确认退出，确认后才释放所管理的 Core。
+- 整个停止过程共用一个预算：默认 10 秒，其中最多 3 秒用于重置对端连接，剩余时间交给停止请求。
 
-- **一个应用覆盖 Android、Windows、macOS 和 Linux**，桌面端同时提供 x64 与 ARM64 版本。
-- **mihomo（Clash.Meta）内核**：规则分流、代理组、延迟测试、系统代理与 TUN 模式。
-- **配置管理**：通过订阅链接或文件导入配置，内置编辑器，支持覆写脚本以及自定义规则、代理和代理组。
-- **实时查看**连接、请求、DNS 查询和日志。
-- **Material You 设计，融合 Apple 式交互**：支持动态取色、浅色与深色主题，连续曲率圆角，弹出面板可在几档高度间吸附，布局随屏幕从手机到桌面自适应。
-- **备份与恢复**：通过 WebDAV 或本地文件。
-- **平台细节**：Android 上有快捷设置磁贴、分应用代理和 Android TV 支持；桌面端有托盘菜单和全局快捷键。
-- **开源无广告**，以 GPL-3.0 协议发布。
+### 限制与行为变化
 
-## 下载
+- **强杀不等于清理完成。** 优雅窗口耗尽后进程被强制结束时，TUN 适配器、路由与 WFP 状态没有清理保证；只有 EOF 路径有。
+- 上游 `closeTunListener` / `StopListener` 忽略 `Close()` 返回的错误，sing-tun 的 `NativeTun.Close()` 也不显式删除 AutoRoute 路由。本修改版不修改这些子模块，这些风险只做记录，没有修复。
+- Dio 的取消只停止客户端读取，不关闭 socket，因此客户端已经放弃的停止请求，Helper 仍可能继续执行完。
+- 退出未确认时关闭窗口，可能仍有 Core 进程残留。这是有意为之：此时应用本身正在退出。
+- 停止路径有 Windows 上的 Dart 与 Rust 单元测试覆盖；**尚未**在真实 Windows 环境做适配器释放、路由残留、WFP 会话与接口监控的 A/B 实测。
 
-从 [GitHub Releases](https://github.com/chen08209/FlClash/releases/latest) 获取最新版本，或打开
-[官网](https://chen08209.github.io/FlClash/zh#download)，它会自动为你的设备选好安装包。
+## 版本说明
 
-| 平台 | 安装包 | 说明 |
-| --- | --- | --- |
-| Android | `arm64`（arm64-v8a）、`armv7`（armeabi-v7a）、`amd64`（x86_64）三种 APK | 绝大多数手机选 `arm64`。也可以通过下方的 F-Droid 仓库安装。 |
-| Windows 10 及以上 | 安装版（`.exe`）或便携版（`.zip`），分 x64 与 ARM64 | 骁龙等 ARM 架构笔记本选 ARM64。 |
-| macOS 12 及以上 | Apple Silicon 与 Intel 两种 DMG | 也可以通过 Homebrew 安装。 |
-| Linux | `.deb`、`.rpm` 和 AppImage，分 x64 与 ARM64 | 托盘依赖见下方说明。 |
+数字版本始终对应该修改版所基于的上游版本，修改版只追加自己的修订号：
 
-<p>
-  <a href="https://chen08209.github.io/FlClash-fdroid-repo/repo?fingerprint=789D6D32668712EF7672F9E58DEEB15FBD6DCEEC5AE7A4371EA72F2AAE8A12FD"><img alt="Get it on F-Droid" src="snapshots/get-it-on-fdroid.svg" height="56"></a>
-  <a href="https://github.com/chen08209/FlClash/releases/latest"><img alt="Get it on GitHub" src="snapshots/get-it-on-github.svg" height="56"></a>
-</p>
-
-**Homebrew**
-
-```bash
-brew tap chen08209/tap
-brew install --cask flclash
+```
+v0.9.5-ZMotu.2
+│      │     └── lib/common/constant.dart 中的 zmotuRevision
+│      └──────── 修改版标记
+└─────────────── 上游版本
 ```
 
-**macOS 首次打开**
+- 每次修改版发布递增 `zmotuRevision`。带 `vX.Y.Z-ZMotu.N` tag 构建时显示该 tag；本地未打 tag 的构建显示 `vX.Y.Z-ZMotu.<zmotuRevision>`。
+- 发布方式：推送 tag `vX.Y.Z-ZMotu.N`，或在 Actions 中手动运行 `build`，勾选 `release` 并在 `tag` 填入同一个 tag。
+- 修改版自己的 Release 在本仓库标记为 Latest；应用内更新只检查 `Motu-Z/FlClash`，不再查询上游。
 
-应用未经 Apple 公证，macOS 第一次会拒绝打开。拖进“应用程序”后运行
-`xattr -dr com.apple.quarantine /Applications/FlClash*.app`，或在“系统设置 > 隐私与安全性”里点“仍要打开”。之后的更新在应用内直接安装。
+## 安装
 
-**Linux 托盘图标**
-
-托盘图标是 StatusNotifierItem。KDE Plasma、XFCE 和多数面板直接显示；GNOME 需要安装 AppIndicator and KStatusNotifierItem Support 扩展。
-
-**无人值守的桌面环境**
-
-FlClash 要在免责声明被接受后才会启动核心。在容器等无人点击的环境里，可在应用的环境变量中设置
-`FLCLASH_ACCEPT_DISCLAIMER=1`，首次启动时即视为接受。
-
-## 使用
-
-**通过链接导入配置。** 打开下面格式的链接，即可把订阅导入 FlClash。`clashmeta://` 和 `flclash://` 开头的链接同样可用。
-
-```text
-clash://install-config?url=<经过 URL 编码的订阅链接>
-```
-
-**Android 自动化。** Tasker、MacroDroid 等应用可以用下面的 Action 启动 Activity，从而启动、停止或切换代理：
-
-```text
-com.follow.clash.action.START
-com.follow.clash.action.STOP
-com.follow.clash.action.TOGGLE
-```
-
-在电脑上也可以通过 adb 触发：
-
-```bash
-adb shell am start -a com.follow.clash.action.TOGGLE
-```
+Windows 10 及以上，x64 或 ARM64：从 [Releases](https://github.com/Motu-Z/FlClash/releases) 下载安装版（`.exe`）或便携版（`.zip`）。
 
 ## 从源码构建
 
-需要 [Flutter](https://docs.flutter.dev/get-started/install) 3.50（正式版构建使用 3.50.1）、[Go](https://go.dev/dl/) 1.27，
-以及通过 rustup 安装的 [Rust](https://rustup.rs/)。桌面端需要在对应系统上构建，Android 在任意系统上都能构建。
-
 ```bash
-git clone --recursive https://github.com/chen08209/FlClash.git
-cd FlClash
 flutter pub get
-dart run tool/package.dart android   # 或 windows、macos、linux
+dart run tool/package.dart windows
 ```
 
-安装包输出到 `dist/`。Go 内核和 Rust 库会在 Flutter 构建过程中一并编译。
+构建 Core 与 Rust helper 另需 Go、Rust 及上游仓库列出的平台工具链。
 
-| 平台 | 额外依赖 |
-| --- | --- |
-| Android | 带 NDK 的 Android SDK。加上 `--arch arm64` 可以只构建单个 ABI。 |
-| Windows | 编译内核用的 GCC（MinGW-w64），以及打包安装程序用的 [Inno Setup](https://jrsoftware.org/isinfo.php) 6。 |
-| macOS | Xcode 与 Node.js。脚本会通过 npm 安装 `appdmg`。 |
-| Linux | Debian 或 Ubuntu。脚本会用 apt 安装构建所需的软件包，并下载 `appimagetool`。 |
+## 更新日志
 
-其余选项可以运行 `dart run tool/package.dart --help` 查看，例如用 `--targets` 只构建部分安装包格式，用 `--dry-run` 列出这次会生成的文件。
+`CHANGELOG.md` 与 `changelog.json` 由 `tool/changelog.dart` 依据提交信息生成，记录本修改版所基于的上游版本。修改版条目在发布时从本仓库提交生成；本地可用 `dart run tool/changelog.dart build --unreleased` 预览。
 
-## 支持
+## 开源协议
 
-给仓库点一个 Star 是支持项目最简单的方式。问题讨论和更新通知请关注 [Telegram 频道](https://t.me/FlClash)，
-Bug 与功能建议请提交到 [GitHub Issues](https://github.com/chen08209/FlClash/issues)。
-
-<a href="https://star-history.com/#chen08209/FlClash&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=chen08209/FlClash&type=Date&theme=dark">
-    <img alt="Star history" src="https://api.star-history.com/svg?repos=chen08209/FlClash&type=Date" width="640">
-  </picture>
-</a>
-
-## 许可证
-
-FlClash 以 [GPL-3.0 协议](LICENSE)发布。
+本项目继承并遵守上游 FlClash 的 [GPL-3.0](LICENSE) 开源协议，非官方发布版本，所有官方版权与第三方声明均保持原样。

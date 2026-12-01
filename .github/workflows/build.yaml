@@ -348,8 +348,9 @@ jobs:
 
   version:
     name: Version
-    # Tagged pushes publish on upstream; a fork publishes only through an explicit manual dispatch.
-    if: &release "(github.repository == 'chen08209/FlClash' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.release)"
+    # A v tag releases wherever it is pushed, upstream or fork; a fork can also
+    # release a branch through an explicit manual dispatch.
+    if: &release "(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.release)"
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.tag.outputs.version }}
@@ -370,8 +371,10 @@ jobs:
             echo "::error::a manual release needs the tag input"
             exit 1
           fi
-          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-pre\.[0-9]+(\+[0-9]+)?)?$ ]]; then
-            echo "::error::$TAG is neither vX.Y.Z nor vX.Y.Z-pre.N[+M]"
+          # Upstream tags are vX.Y.Z or vX.Y.Z-pre.N; this fork adds
+          # vX.Y.Z-ZMotu.N. The numeric version stays the upstream one.
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9]+)?$ ]]; then
+            echo "::error::$TAG is not vX.Y.Z, vX.Y.Z-pre.N[+M] or vX.Y.Z-ZMotu.N"
             exit 1
           fi
           name="${BASH_REMATCH[1]}"
@@ -388,6 +391,9 @@ jobs:
     needs: version
     env:
       IS_STABLE: ${{ !contains(inputs.tag || github.ref_name, '-') }}
+      # A fork tag carries a `-ZMOTu.N` suffix, which SemVer reads as a
+      # prerelease while the fork means it as that fork's own release.
+      FORK_RELEASE: ${{ contains(inputs.tag || github.ref_name, '-ZMOTu.') }}
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -531,6 +537,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       IS_STABLE: ${{ !contains(inputs.tag || github.ref_name, '-') }}
+      FORK_RELEASE: ${{ contains(inputs.tag || github.ref_name, '-ZMOTu.') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -611,8 +618,10 @@ jobs:
           tag_name: ${{ env.RELEASE_TAG }}
           files: ./dist/*
           body_path: './release.md'
-          prerelease: ${{ env.IS_STABLE != 'true' }}
-          make_latest: ${{ env.IS_STABLE == 'true' }}
+          # The fork's own release is what its users should be offered, so it
+          # is Latest on the fork even though its tag reads as a prerelease.
+          prerelease: ${{ env.IS_STABLE != 'true' && env.FORK_RELEASE != 'true' }}
+          make_latest: ${{ env.IS_STABLE == 'true' || env.FORK_RELEASE == 'true' }}
 
       - name: Create Homebrew Cask Source Dir
         if: ${{ env.IS_STABLE == 'true' && github.repository == 'chen08209/FlClash' }}

@@ -80,10 +80,17 @@ String installedVersionLabel(
   String builtTag = _builtReleaseTag,
 }) => ReleaseVersion.tryParse(builtTag)?.toString() ?? 'v$packageVersion';
 
+/// A build tagged `vX.Y.Z-ZMotu.N` already carries the fork revision, so only
+/// untagged (local or upstream) builds get one appended.
 String zmotuVersionLabel(String baseVersionLabel) {
   final base = baseVersionLabel.split('+').first;
+  if (_zmotuSuffix.hasMatch(base)) {
+    return base;
+  }
   return '$base-ZMotu.$zmotuRevision';
 }
+
+final _zmotuSuffix = RegExp(r'-ZMOTU\.[0-9]+$', caseSensitive: false);
 
 /// The installed version as the update card sets it beside a tag without its
 /// leading `v`.

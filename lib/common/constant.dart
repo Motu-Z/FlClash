@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 
 const appName = 'FlClash';
 const zmotuEditionLabel = 'ZMotu Modified';
-const zmotuRevision = 1;
+const zmotuRevision = 2;
 const appHelperService = 'FlClashHelperService';
 const coreManifestName = 'manifest.json';
 const browserUa =
@@ -140,7 +140,9 @@ const systemDnsRecordKey = 'system_dns_record';
 const bootRecordKey = 'boot_record';
 const appliedConfigMd5Key = 'applied_config_md5';
 const windowsAppProxyPathsKey = 'windows_app_proxy_paths';
-const repository = 'chen08209/FlClash';
+// The fork publishes and updates from its own repository; the upstream one is
+// only credited in the About page's source links.
+const repository = 'Motu-Z/FlClash';
 const maxMobileWidth = 600;
 const maxLaptopWidth = 840;
 const defaultTestUrl = 'https://www.gstatic.com/generate_204';
