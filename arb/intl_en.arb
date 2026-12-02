@@ -1446,8 +1446,6 @@
   "noRuleCandidates": "Cannot build a rule: the connection lacks a host, a destination IP, and a process path.",
   "ruleSaved": "Saved to {scope}: {rule}. Existing connections will not re-match automatically.",
   "ruleDeleted": "Deleted {rule}. Connections that matched it return to the subscription rules.",
-  "applyRuleToActiveTitle": "Apply to Active Connection?",
-  "applyRuleToActiveMessage": "The connection is still active. Close only this connection so the client reconnects and matches the new rule?",
   "ruleWarningProfileShadowsGlobal": "A rule with the same condition already exists in the current profile rules ({rule}) and takes precedence over global rules, so the new rule is shadowed.",
   "ruleWarningGlobalOverriddenByProfile": "Global rules hold the same condition with a different target ({rule}); the profile rule takes precedence.",
   "ruleWarningProcessShadows": "A PROCESS-PATH rule for the same process already exists ({rule}) and matches earlier, so this host or IP rule may be shadowed.",
@@ -1469,6 +1467,26 @@
         "type": "String"
       },
       "target": {
+        "type": "String"
+      }
+    }
+  },
+  "localRule": "Local rule",
+  "ruleReconnecting": "Saved to {scope}: {rule}. The connection is being reopened to apply it.",
+  "@ruleReconnecting": {
+    "placeholders": {
+      "scope": {
+        "type": "String"
+      },
+      "rule": {
+        "type": "String"
+      }
+    }
+  },
+  "ruleDeletedReconnecting": "Deleted {rule}. The connection is being reopened under the subscription rules.",
+  "@ruleDeletedReconnecting": {
+    "placeholders": {
+      "rule": {
         "type": "String"
       }
     }

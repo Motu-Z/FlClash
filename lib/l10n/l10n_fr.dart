@@ -4427,13 +4427,6 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get applyRuleToActiveTitle => 'Appliquer à la connexion active ?';
-
-  @override
-  String get applyRuleToActiveMessage =>
-      'La connexion est toujours active. Fermer uniquement cette connexion pour que le client se reconnecte et applique la nouvelle règle ?';
-
-  @override
   String ruleWarningProfileShadowsGlobal(Object rule) {
     return 'Une règle de même condition existe déjà dans les règles du profil actuel ($rule) et prime sur les règles globales : la nouvelle sera masquée.';
   }
@@ -4454,4 +4447,17 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get createRuleSetupTitle => 'Créer une règle depuis la connexion';
+
+  @override
+  String get localRule => 'Règle locale';
+
+  @override
+  String ruleReconnecting(String scope, String rule) {
+    return 'Enregistré dans $scope : $rule. Reconnexion en cours pour l’appliquer.';
+  }
+
+  @override
+  String ruleDeletedReconnecting(String rule) {
+    return 'Règle $rule supprimée. Reconnexion selon les règles de l’abonnement.';
+  }
 }

@@ -4169,13 +4169,6 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get applyRuleToActiveTitle => 'アクティブな接続に適用しますか？';
-
-  @override
-  String get applyRuleToActiveMessage =>
-      '接続はまだアクティブです。この接続だけを閉じて再接続させ、新しいルールを適用しますか？';
-
-  @override
   String ruleWarningProfileShadowsGlobal(Object rule) {
     return '同じ条件のルールが現在のプロファイルのルールに既にあり（$rule）、グローバルルールより優先されるため、新しいルールは反映されません。';
   }
@@ -4196,4 +4189,17 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get createRuleSetupTitle => '接続からルールを作成';
+
+  @override
+  String get localRule => 'ローカルルール';
+
+  @override
+  String ruleReconnecting(String scope, String rule) {
+    return '$scope に保存しました: $rule。適用するため接続をやり直しています。';
+  }
+
+  @override
+  String ruleDeletedReconnecting(String rule) {
+    return '$rule を削除しました。サブスクリプションのルールで接続をやり直しています。';
+  }
 }

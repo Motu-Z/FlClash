@@ -4374,13 +4374,6 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get applyRuleToActiveTitle => 'Применить к активному соединению?';
-
-  @override
-  String get applyRuleToActiveMessage =>
-      'Соединение ещё активно. Закрыть только это соединение, чтобы клиент переподключился и применил новое правило?';
-
-  @override
   String ruleWarningProfileShadowsGlobal(Object rule) {
     return 'Правило с тем же условием уже есть в правилах текущего профиля ($rule) и важнее глобальных, поэтому новое будет перекрыто.';
   }
@@ -4401,4 +4394,17 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get createRuleSetupTitle => 'Создать правило из соединения';
+
+  @override
+  String get localRule => 'Локальное правило';
+
+  @override
+  String ruleReconnecting(String scope, String rule) {
+    return 'Сохранено в $scope: $rule. Соединение переподключается, чтобы применить правило.';
+  }
+
+  @override
+  String ruleDeletedReconnecting(String rule) {
+    return '$rule удалено. Соединение переподключается по правилам подписки.';
+  }
 }

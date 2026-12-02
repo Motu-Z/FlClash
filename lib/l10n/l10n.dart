@@ -7674,18 +7674,6 @@ abstract class AppLocalizations {
   /// **'Deleted {rule}. Connections that matched it return to the subscription rules.'**
   String ruleDeleted(Object rule);
 
-  /// No description provided for @applyRuleToActiveTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Apply to Active Connection?'**
-  String get applyRuleToActiveTitle;
-
-  /// No description provided for @applyRuleToActiveMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'The connection is still active. Close only this connection so the client reconnects and matches the new rule?'**
-  String get applyRuleToActiveMessage;
-
   /// No description provided for @ruleWarningProfileShadowsGlobal.
   ///
   /// In en, this message translates to:
@@ -7715,6 +7703,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Create Rule from Connection'**
   String get createRuleSetupTitle;
+
+  /// No description provided for @localRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Local rule'**
+  String get localRule;
+
+  /// No description provided for @ruleReconnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to {scope}: {rule}. The connection is being reopened to apply it.'**
+  String ruleReconnecting(String scope, String rule);
+
+  /// No description provided for @ruleDeletedReconnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {rule}. The connection is being reopened under the subscription rules.'**
+  String ruleDeletedReconnecting(String rule);
 }
 
 class _AppLocalizationsDelegate

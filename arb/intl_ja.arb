@@ -1260,11 +1260,12 @@
   "noRuleCandidates": "ルールを作成できません: この接続にはホスト、宛先 IP、プロセスパスのいずれもありません。",
   "ruleSaved": "{scope} に保存しました: {rule}。既存の接続は自動では再一致しません。",
   "ruleDeleted": "{rule} を削除しました。一致していた接続はサブスクリプションのルールに戻ります。",
-  "applyRuleToActiveTitle": "アクティブな接続に適用しますか？",
-  "applyRuleToActiveMessage": "接続はまだアクティブです。この接続だけを閉じて再接続させ、新しいルールを適用しますか？",
   "ruleWarningProfileShadowsGlobal": "同じ条件のルールが現在のプロファイルのルールに既にあり（{rule}）、グローバルルールより優先されるため、新しいルールは反映されません。",
   "ruleWarningGlobalOverriddenByProfile": "グローバルルールに同じ条件で別のターゲットのもの（{rule}）があります。プロファイルのルールが優先されます。",
   "ruleWarningProcessShadows": "同じプロセスの PROCESS-PATH ルール（{rule}）が先に一致するため、このドメイン/IP ルールは反映されない可能性があります。",
   "ruleWarningProcessPathScope": "PROCESS-PATH はプロセス全体に適用され、ドメインルールより優先されます。そのプロセスがアクセスするすべてのホストに影響します。",
-  "createRuleSetupTitle": "接続からルールを作成"
+  "createRuleSetupTitle": "接続からルールを作成",
+  "localRule": "ローカルルール",
+  "ruleReconnecting": "{scope} に保存しました: {rule}。適用するため接続をやり直しています。",
+  "ruleDeletedReconnecting": "{rule} を削除しました。サブスクリプションのルールで接続をやり直しています。"
 }

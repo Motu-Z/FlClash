@@ -114,8 +114,14 @@ List<PopupMenuItem> trackerDetailMenuItems(
       PopupMenuItem(
         glyph: AppGlyphs.delete,
         label: appLocalizations.deleteMatchedRule,
-        onPressed: () =>
-            unawaited(deleteConnectionRule(context, ref, matchedLocal)),
+        onPressed: () => unawaited(
+          deleteConnectionRule(
+            context,
+            ref,
+            matchedLocal,
+            onCloseConnection: trackerInfo.isActive ? onClose : null,
+          ),
+        ),
       ),
     ],
     PopupMenuItem(

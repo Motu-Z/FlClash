@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'detail_tabs.dart';
 import 'mitm_exchanges.dart';
 import 'tracker_detail_parts.dart';
+import 'tracker_local_rule.dart';
 import 'tracker_mitm_host.dart';
 import 'tracker_texts.dart';
 import 'tracker_timeline.dart';
@@ -153,6 +154,7 @@ class TrackerInfoDetailView extends ConsumerWidget {
         final columns = width >= _infoColumnsMinWidth;
         final route = [
           TrackerPathSection(trackerInfo: trackerInfo, atTop: failure == null),
+          TrackerLocalRuleSection(trackerInfo: trackerInfo),
           ListHeader(title: appLocalizations.traffic),
           TrackerTrafficSummary(trackerInfo: trackerInfo),
           if (rsFeature)

@@ -1260,11 +1260,12 @@
   "noRuleCandidates": "No se puede crear la regla: la conexión no tiene dominio, IP de destino ni ruta de proceso.",
   "ruleSaved": "Guardada en {scope}: {rule}. Las conexiones existentes no volverán a coincidir automáticamente.",
   "ruleDeleted": "Se eliminó {rule}. Las conexiones que la cumplían vuelven a las reglas de la suscripción.",
-  "applyRuleToActiveTitle": "¿Aplicar a la conexión activa?",
-  "applyRuleToActiveMessage": "La conexión sigue activa. ¿Cerrar solo esta conexión para que el cliente vuelva a conectar y aplique la nueva regla?",
   "ruleWarningProfileShadowsGlobal": "Ya existe una regla con la misma condición en las reglas del perfil actual ({rule}) y tiene prioridad sobre las globales, por lo que la nueva quedará oculta.",
   "ruleWarningGlobalOverriddenByProfile": "Las reglas globales contienen la misma condición con otro destino ({rule}); la regla del perfil tendrá prioridad.",
   "ruleWarningProcessShadows": "Ya existe una regla PROCESS-PATH para el mismo proceso ({rule}) y coincide antes, por lo que esta regla puede quedar oculta.",
   "ruleWarningProcessPathScope": "PROCESS-PATH afecta a todo el proceso antes que las reglas de dominio y a todos los hosts que visita.",
-  "createRuleSetupTitle": "Crear regla desde la conexión"
+  "createRuleSetupTitle": "Crear regla desde la conexión",
+  "localRule": "Regla local",
+  "ruleReconnecting": "Guardado en {scope}: {rule}. Se está reconectando para aplicarlo.",
+  "ruleDeletedReconnecting": "Se eliminó {rule}. Se está reconectando según las reglas de la suscripción."
 }

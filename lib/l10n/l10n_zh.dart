@@ -4120,12 +4120,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get applyRuleToActiveTitle => '使新规则立即生效？';
-
-  @override
-  String get applyRuleToActiveMessage => '当前连接仍处于活动状态，是否仅关闭此连接以便客户端重建连接并命中新规则？';
-
-  @override
   String ruleWarningProfileShadowsGlobal(Object rule) {
     return '当前配置规则中已存在同条件规则（$rule），且优先级高于全局规则，新规则将被遮蔽。';
   }
@@ -4146,4 +4140,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get createRuleSetupTitle => '从连接创建规则';
+
+  @override
+  String get localRule => '本地规则';
+
+  @override
+  String ruleReconnecting(String scope, String rule) {
+    return '已写入$scope：$rule。正在重新建立连接以应用新规则。';
+  }
+
+  @override
+  String ruleDeletedReconnecting(String rule) {
+    return '已删除$rule。正在重新建立连接，使其回到订阅规则的匹配结果。';
+  }
 }

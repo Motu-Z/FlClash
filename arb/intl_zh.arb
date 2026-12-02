@@ -1260,11 +1260,12 @@
   "noRuleCandidates": "当前连接缺少可用的域名、目标 IP 或进程路径，无法生成规则",
   "ruleSaved": "已写入{scope}：{rule}。已建立的旧连接不会自动重匹配新规则。",
   "ruleDeleted": "已删除 {rule}。满足该条件的连接将回到订阅规则的命中结果。",
-  "applyRuleToActiveTitle": "使新规则立即生效？",
-  "applyRuleToActiveMessage": "当前连接仍处于活动状态，是否仅关闭此连接以便客户端重建连接并命中新规则？",
   "ruleWarningProfileShadowsGlobal": "当前配置规则中已存在同条件规则（{rule}），且优先级高于全局规则，新规则将被遮蔽。",
   "ruleWarningGlobalOverriddenByProfile": "全局规则中存在同条件但不同目标的规则（{rule}），当前配置规则会优先生效并覆盖全局规则。",
   "ruleWarningProcessShadows": "已存在同进程的 PROCESS-PATH 规则（{rule}）且匹配更早，当前域名或 IP 规则可能被遮蔽。",
   "ruleWarningProcessPathScope": "PROCESS-PATH 规则作用于整个进程，且优先于订阅域名规则，会影响该进程访问的所有网站。",
-  "createRuleSetupTitle": "从连接创建规则"
+  "createRuleSetupTitle": "从连接创建规则",
+  "localRule": "本地规则",
+  "ruleReconnecting": "已写入{scope}：{rule}。正在重新建立连接以应用新规则。",
+  "ruleDeletedReconnecting": "已删除{rule}。正在重新建立连接，使其回到订阅规则的匹配结果。"
 }

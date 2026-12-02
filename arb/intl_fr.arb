@@ -1260,11 +1260,12 @@
   "noRuleCandidates": "Impossible de créer la règle : la connexion n'a ni domaine, ni IP de destination, ni chemin de processus.",
   "ruleSaved": "Enregistrée dans {scope} : {rule}. Les connexions existantes ne correspondront pas automatiquement.",
   "ruleDeleted": "Supprimé : {rule}. Les connexions concernées reviennent aux règles de l'abonnement.",
-  "applyRuleToActiveTitle": "Appliquer à la connexion active ?",
-  "applyRuleToActiveMessage": "La connexion est toujours active. Fermer uniquement cette connexion pour que le client se reconnecte et applique la nouvelle règle ?",
   "ruleWarningProfileShadowsGlobal": "Une règle de même condition existe déjà dans les règles du profil actuel ({rule}) et prime sur les règles globales : la nouvelle sera masquée.",
   "ruleWarningGlobalOverriddenByProfile": "Les règles globales contiennent la même condition avec une autre cible ({rule}) ; la règle du profil sera prioritaire.",
   "ruleWarningProcessShadows": "Une règle PROCESS-PATH existe déjà pour ce processus ({rule}) et correspond plus tôt : cette règle peut être masquée.",
   "ruleWarningProcessPathScope": "PROCESS-PATH s'applique à tout le processus avant les règles de domaine et concerne tous les hôtes visités.",
-  "createRuleSetupTitle": "Créer une règle depuis la connexion"
+  "createRuleSetupTitle": "Créer une règle depuis la connexion",
+  "localRule": "Règle locale",
+  "ruleReconnecting": "Enregistré dans {scope} : {rule}. Reconnexion en cours pour l’appliquer.",
+  "ruleDeletedReconnecting": "Règle {rule} supprimée. Reconnexion selon les règles de l’abonnement."
 }

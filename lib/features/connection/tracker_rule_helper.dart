@@ -483,20 +483,21 @@ Future<void> openConnectionRuleFlow(
       ? l.currentProfileRules
       : l.globalRules;
 
+  // A rule changes what the next connection under this condition does, so an
+  // active one is reopened rather than left on the old rule: the point of
+  // making the rule is to see it work, and a dialog asking whether to look
+  // is a question without a wrong answer.
+  final reconnects = trackerInfo.isActive && onCloseConnection != null;
+
   dialogs.showBanner(
-    l.ruleSaved(scopeName, ruleToSave.rawValue),
+    reconnects
+        ? l.ruleReconnecting(scopeName, ruleToSave.rawValue)
+        : l.ruleSaved(scopeName, ruleToSave.rawValue),
     level: BannerLevel.info,
   );
 
-  if (trackerInfo.isActive && onCloseConnection != null && context.mounted) {
-    final closeNow = await dialogs.showMessage(
-      title: l.applyRuleToActiveTitle,
-      message: TextSpan(text: l.applyRuleToActiveMessage),
-      confirmText: l.closeConnection,
-    );
-    if (closeNow == true) {
-      onCloseConnection();
-    }
+  if (reconnects) {
+    onCloseConnection();
   }
 }
 
@@ -626,8 +627,9 @@ class _ConnectionRuleSetupSheetState extends State<_ConnectionRuleSetupSheet> {
 Future<void> deleteConnectionRule(
   BuildContext context,
   WidgetRef ref,
-  MatchedLocalRule matchedLocalRule,
-) async {
+  MatchedLocalRule matchedLocalRule, {
+  VoidCallback? onCloseConnection,
+}) async {
   final l = context.appLocalizations;
   final rule = matchedLocalRule.rule;
   final confirmed = await dialogs.showMessage(
@@ -651,5 +653,10 @@ Future<void> deleteConnectionRule(
   } else {
     ref.read(globalRulesProvider.notifier).delAll([rule.id]);
   }
-  dialogs.showBanner(l.ruleDeleted(rule.rawValue));
+  dialogs.showBanner(
+    onCloseConnection == null
+        ? l.ruleDeleted(rule.rawValue)
+        : l.ruleDeletedReconnecting(rule.rawValue),
+  );
+  onCloseConnection?.call();
 }

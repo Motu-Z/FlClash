@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/l10n/l10n.dart';
+import 'package:fl_clash/features/connection/tracker_local_rule.dart';
 import 'package:fl_clash/features/connection/tracker_rule_helper.dart';
 import 'package:fl_clash/features/connection/tracker_selection.dart';
 import 'package:fl_clash/features/form/form.dart';
@@ -58,6 +59,25 @@ class _FakeProfileRules extends ProfileRules {
   void put(Rule rule) {
     saved.add(rule);
     super.put(rule);
+  }
+}
+
+class _FakeDisabledRuleIds extends ProfileDisabledRuleIds {
+  _FakeDisabledRuleIds([this.initial = const <int>[]]);
+
+  final List<int> initial;
+
+  @override
+  Stream<List<int>> build(int profileId) => Stream.value(initial);
+
+  @override
+  void put(int ruleId) {
+    state = AsyncValue.data([...value, if (!value.contains(ruleId)) ruleId]);
+  }
+
+  @override
+  void del(int ruleId) {
+    state = AsyncValue.data(value.where((id) => id != ruleId).toList());
   }
 }
 
@@ -725,7 +745,7 @@ void main() {
     );
 
     testWidgets(
-      'creates custom profile rule via setup sheet, saves, triggers reload, and closes active connection',
+      'creates custom profile rule via setup sheet, saves, triggers reload, and reopens the active connection',
       (tester) async {
         const customProfile = Profile(
           id: 42,
@@ -790,9 +810,7 @@ void main() {
         expect(fakeProfile.saved.single.content, 'api.example.com');
         expect(fakeSetup.debounceCount, 1);
 
-        expect(find.text('Apply to Active Connection?'), findsOneWidget);
-        await tester.tap(find.text('Close connection'));
-        await tester.pumpAndSettle();
+        expect(find.text('Apply to Active Connection?'), findsNothing);
         expect(closedCount, 1);
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -974,5 +992,133 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+  });
+
+  group('Local rule section on a connection', () {
+    const profile = Profile(
+      id: 9,
+      type: ProfileType.url,
+      autoUpdateDuration: Duration.zero,
+    );
+
+    Future<void> pumpSection(
+      WidgetTester tester, {
+      required TrackerInfo tracker,
+      required List<Rule> profileRules,
+      required List<Rule> globalRules,
+      List<int> disabled = const <int>[],
+    }) async {
+      await tester.pumpWidget(
+        TestApp(
+          wrapInProviderScope: true,
+          overrides: [
+            currentProfileProvider.overrideWith((ref) => profile),
+            profileRulesProvider(
+              profile.id,
+            ).overrideWith(() => _FakeProfileRules(profileRules)),
+            globalRulesProvider.overrideWith(
+              () => _FakeGlobalRules(globalRules),
+            ),
+            profileDisabledRuleIdsProvider(
+              profile.id,
+            ).overrideWith(() => _FakeDisabledRuleIds(disabled)),
+          ],
+          homeBuilder: (child) => HostScaffold(body: child),
+          child: SingleChildScrollView(
+            child: TrackerLocalRuleSection(trackerInfo: tracker),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('reads back the profile rule the connection falls under', (
+      tester,
+    ) async {
+      const rule = Rule(
+        id: 11,
+        ruleAction: RuleAction.DOMAIN_SUFFIX,
+        content: 'bing.com',
+        ruleTarget: 'DIRECT',
+        order: 'a0',
+      );
+      await pumpSection(
+        tester,
+        tracker: _buildTracker(host: 'www.bing.com'),
+        profileRules: const [rule],
+        globalRules: const <Rule>[],
+      );
+
+      expect(find.text('Local rule'), findsOneWidget);
+      expect(find.text('DOMAIN-SUFFIX,bing.com,DIRECT'), findsOneWidget);
+      expect(find.text('Current profile rules'), findsOneWidget);
+      expect(find.text('Edit matched rule'), findsOneWidget);
+      expect(find.text('Delete matched rule'), findsOneWidget);
+      expect(find.byType(Switch), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('offers a switch only for a global rule, and it disables it', (
+      tester,
+    ) async {
+      const rule = Rule(
+        id: 12,
+        ruleAction: RuleAction.DOMAIN,
+        content: 'ads.example.com',
+        ruleTarget: 'REJECT',
+        order: 'a0',
+      );
+      final disabled = _FakeDisabledRuleIds();
+      await tester.pumpWidget(
+        TestApp(
+          wrapInProviderScope: true,
+          overrides: [
+            currentProfileProvider.overrideWith((ref) => profile),
+            profileRulesProvider(
+              profile.id,
+            ).overrideWith(() => _FakeProfileRules(const <Rule>[])),
+            globalRulesProvider.overrideWith(
+              () => _FakeGlobalRules(const [rule]),
+            ),
+            profileDisabledRuleIdsProvider(
+              profile.id,
+            ).overrideWith(() => disabled),
+          ],
+          homeBuilder: (child) => HostScaffold(body: child),
+          child: SingleChildScrollView(
+            child: TrackerLocalRuleSection(
+              trackerInfo: _buildTracker(host: 'ads.example.com'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Global rules'), findsOneWidget);
+      expect(find.text('DOMAIN,ads.example.com,REJECT'), findsOneWidget);
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+
+      expect(disabled.value, [rule.id]);
+      expect(find.text('Local rule'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('stays out of the way when no local rule matches', (
+      tester,
+    ) async {
+      await pumpSection(
+        tester,
+        tracker: _buildTracker(host: 'www.bing.com'),
+        profileRules: const <Rule>[],
+        globalRules: const <Rule>[],
+      );
+
+      expect(find.text('Local rule'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
 }

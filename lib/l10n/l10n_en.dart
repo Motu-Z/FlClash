@@ -4376,13 +4376,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get applyRuleToActiveTitle => 'Apply to Active Connection?';
-
-  @override
-  String get applyRuleToActiveMessage =>
-      'The connection is still active. Close only this connection so the client reconnects and matches the new rule?';
-
-  @override
   String ruleWarningProfileShadowsGlobal(Object rule) {
     return 'A rule with the same condition already exists in the current profile rules ($rule) and takes precedence over global rules, so the new rule is shadowed.';
   }
@@ -4403,4 +4396,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get createRuleSetupTitle => 'Create Rule from Connection';
+
+  @override
+  String get localRule => 'Local rule';
+
+  @override
+  String ruleReconnecting(String scope, String rule) {
+    return 'Saved to $scope: $rule. The connection is being reopened to apply it.';
+  }
+
+  @override
+  String ruleDeletedReconnecting(String rule) {
+    return 'Deleted $rule. The connection is being reopened under the subscription rules.';
+  }
 }

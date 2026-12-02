@@ -4247,13 +4247,6 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get applyRuleToActiveTitle => '활성 연결에 적용할까요?';
-
-  @override
-  String get applyRuleToActiveMessage =>
-      '연결이 아직 활성 상태입니다. 이 연결만 닫아 다시 연결하고 새 규칙을 적용할까요?';
-
-  @override
   String ruleWarningProfileShadowsGlobal(Object rule) {
     return '같은 조건의 규칙이 현재 프로필 규칙에 이미 있고($rule) 전역 규칙보다 우선하므로 새 규칙은 가려집니다.';
   }
@@ -4274,4 +4267,17 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get createRuleSetupTitle => '연결에서 규칙 만들기';
+
+  @override
+  String get localRule => '로컬 규칙';
+
+  @override
+  String ruleReconnecting(String scope, String rule) {
+    return '$scope에 저장했습니다: $rule. 적용을 위해 연결을 다시 여는 중입니다.';
+  }
+
+  @override
+  String ruleDeletedReconnecting(String rule) {
+    return '$rule을(를) 삭제했습니다. 구독 규칙에 따라 연결을 다시 여는 중입니다.';
+  }
 }
