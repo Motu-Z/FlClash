@@ -44,17 +44,17 @@ class TrackerLocalRuleSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
-    final profile = ref.watch(currentProfileProvider);
-    if (profile == null) {
+    final profileId = ref.watch(currentProfileIdProvider);
+    if (profileId == null) {
       return const SizedBox.shrink();
     }
-    final profileRules = ref.watch(profileRulesProvider(profile.id)).value;
+    final profileRules = ref.watch(profileRulesProvider(profileId)).value;
     final globalRules = ref.watch(globalRulesProvider).value;
     if (profileRules == null || globalRules == null) {
       return const SizedBox.shrink();
     }
     final disabledRuleIds =
-        (ref.watch(profileDisabledRuleIdsProvider(profile.id)).value ??
+        (ref.watch(profileDisabledRuleIdsProvider(profileId)).value ??
                 const <int>[])
             .toSet();
     final matchedLocalRule = findMatchedLocalRule(
@@ -90,7 +90,7 @@ class TrackerLocalRuleSection extends ConsumerWidget {
                   value: !disabledRuleIds.contains(rule.id),
                   onChanged: (value) => _setEnabled(
                     ref,
-                    profileId: profile.id,
+                    profileId: profileId,
                     ruleId: rule.id,
                     enabled: value,
                   ),

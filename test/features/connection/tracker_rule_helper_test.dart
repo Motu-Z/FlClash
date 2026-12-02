@@ -1013,6 +1013,7 @@ void main() {
           wrapInProviderScope: true,
           overrides: [
             currentProfileProvider.overrideWith((ref) => profile),
+            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
             profileRulesProvider(
               profile.id,
             ).overrideWith(() => _FakeProfileRules(profileRules)),
@@ -1075,6 +1076,7 @@ void main() {
           wrapInProviderScope: true,
           overrides: [
             currentProfileProvider.overrideWith((ref) => profile),
+            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
             profileRulesProvider(
               profile.id,
             ).overrideWith(() => _FakeProfileRules(const <Rule>[])),
