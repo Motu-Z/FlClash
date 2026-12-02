@@ -2,6 +2,18 @@
 
 This changelog tracks changes specific to the `Motu-Z/FlClash` Windows desktop fork. For upstream release history from `chen08209/FlClash`, see [CHANGELOG.md](CHANGELOG.md).
 
+## v0.9.5-M.4
+
+### Features
+- **connections**: A local rule is a condition, so a connection now finds the rule it falls under by its own host, address or process when the Core reports a subscription rule. The connection menu carries edit and delete, and the detail view reads the rule back in a "Local rule" block with the scope, the target and a switch for global rules.
+- **connections**: A rule's creation sheet says what the chosen condition covers, and saving reopens the active connection instead of asking whether to, so the rule can be seen working.
+- **windows**: The app calls itself plain `FlClash` in the task manager description, the file properties and the data directory; an existing `FlClash ZMotu` data directory is adopted on the next start, keeping profiles and settings.
+- **ui**: The environment ribbon appears only on a debug build run from source. A package declares its channel in `env.json` and in its name, and a fork release is packaged as stable.
+
+### Bug Fixes
+- **bootstrap**: A launch that found the data directory held by a copy that was still shutting down exited before drawing a window. It now waits for that copy to go, and a failed lock attempt closes the handle it opened.
+- **l10n**: Rule save and overwrite messages declare their placeholder order, so the scope and the rule no longer print swapped.
+
 ## v0.9.5-ZMotu.3
 
 ### Features
