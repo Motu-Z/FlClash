@@ -14,6 +14,7 @@ This changelog tracks changes specific to the `Motu-Z/FlClash` Windows desktop f
 ### Bug Fixes
 - **bootstrap**: A launch that found the data directory held by a copy that was still shutting down exited before drawing a window. It now waits for that copy to go, and a failed lock attempt closes the handle it opened.
 - **l10n**: Rule save and overwrite messages declare their placeholder order, so the scope and the rule no longer print swapped.
+- **l10n**: The App Proxy page, its Tools entry and the virtual adapter name field read the message catalog, so every shipped language gets its own text instead of Chinese or English only.
 
 ## v0.9.5-ZMotu.3
 
