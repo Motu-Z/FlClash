@@ -4414,4 +4414,126 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get ruleScopeSessionNote =>
       'Хранится только в памяти и исчезает при перезапуске';
+
+  @override
+  String get appProxy => 'Прокси приложений';
+
+  @override
+  String get appProxyPathAlreadyAdded => 'Путь приложения уже есть в списке';
+
+  @override
+  String get appProxyBrowseExe => 'Выбрать EXE';
+
+  @override
+  String get appProxyRefreshProcesses => 'Обновить процессы';
+
+  @override
+  String get appProxyTunOnTip =>
+      'TUN включён (правила действуют для всех профилей; PROCESS-PATH важнее правил по домену; DIRECT по-прежнему идёт напрямую).';
+
+  @override
+  String get appProxyTunOffTip =>
+      'TUN выключен: для разделения приложений по PROCESS-PATH в Windows нужно, чтобы TUN перехватывал трафик.';
+
+  @override
+  String get appProxyEnableTun => 'Включить TUN';
+
+  @override
+  String appProxyInvalidGroups(int count) {
+    return 'Правил прокси приложений, ссылающихся на отсутствующую в активном профиле группу: $count. Они безопасно исключены из сгенерированного YAML. Рекомендуется переключить их на «Следовать основному выходу».';
+  }
+
+  @override
+  String appProxyUncertainRules(int count) {
+    return 'Нестандартных правил PROCESS-PATH в пользовательских профилях: $count. Они сохранены в приватных правилах без автоматического переноса.';
+  }
+
+  @override
+  String get appProxyProcessesFailed =>
+      'Не удалось получить список процессов. Сохранённые приложения остаются доступными для правки.';
+
+  @override
+  String get appProxyEmptyTip =>
+      'Подходящих приложений нет. Обновите процессы или выберите EXE.';
+
+  @override
+  String appProxyFilterAll(int count) {
+    return 'Все ($count)';
+  }
+
+  @override
+  String appProxyFilterConfigured(int count) {
+    return 'Настроено ($count)';
+  }
+
+  @override
+  String appProxyFilterRunning(int count) {
+    return 'Запущено ($count)';
+  }
+
+  @override
+  String get appProxyPathMissing => 'Путь не найден';
+
+  @override
+  String get appProxyModeDefault => 'По умолчанию (снять правило)';
+
+  @override
+  String appProxyFollowActiveExit(String group) {
+    return 'Следовать основному выходу ($group)';
+  }
+
+  @override
+  String get appProxyProxyGroupSection => 'Группа прокси';
+
+  @override
+  String get appProxyManualSection => 'Добавлено вручную';
+
+  @override
+  String get appProxyRemoveManual => 'Убрать из ручного списка';
+
+  @override
+  String appProxyMainExit(String group) {
+    return 'Основной выход ($group)';
+  }
+
+  @override
+  String appProxyInvalidGroup(String group) {
+    return 'Недействительно: $group';
+  }
+
+  @override
+  String get appProxyNoGroups =>
+      'В активном профиле нет группы прокси. Сначала загрузите или выберите рабочую подписку.';
+
+  @override
+  String appProxyGroupMissing(String group) {
+    return 'Группы прокси «$group» нет в активном профиле';
+  }
+
+  @override
+  String get appProxyPathEmpty => 'Путь приложения не может быть пустым';
+
+  @override
+  String get appProxyPathHasComma =>
+      'Путь приложения не может содержать запятую (,): корректное правило PROCESS-PATH не построить';
+
+  @override
+  String get tunDeviceName => 'Имя виртуального адаптера';
+
+  @override
+  String get tunDeviceNameEmpty => 'Имя адаптера не может быть пустым';
+
+  @override
+  String tunDeviceNameTooLong(int max) {
+    return 'Имя адаптера должно быть не длиннее $max символов';
+  }
+
+  @override
+  String get tunDeviceNameInvalidChars =>
+      'Нельзя использовать \\ / : * ? \" < > | и управляющие символы';
+
+  @override
+  String tunDeviceNameUpdated(String name) {
+    return 'Имя адаптера изменено на «$name». Если Windows сохранил старое имя, переключите TUN или перезапустите FlClash';
+  }
 }

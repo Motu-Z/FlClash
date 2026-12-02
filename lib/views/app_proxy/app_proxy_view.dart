@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -107,7 +108,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
   }
 
   Future<void> _handlePickExecutable() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final localizations = context.appLocalizations;
     final picked = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['exe'],
@@ -121,9 +122,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
           .read(appProxyProvider.notifier)
           .addManualPath(path);
       if (!added && mounted) {
-        dialogs.showBanner(
-          isZh ? '该应用路径已在列表中' : 'Application path is already in the list',
-        );
+        dialogs.showBanner(localizations.appProxyPathAlreadyAdded);
       }
     } on MessageException catch (error) {
       if (mounted) {
@@ -165,7 +164,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final localizations = context.appLocalizations;
     final state = ref.watch(appProxyProvider);
     final activeRules =
         ref.watch(appProxyActiveRulesProvider).value ?? const <Rule>[];
@@ -201,19 +200,19 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
     );
 
     return Scaffold(
-      title: isZh ? '应用代理' : 'App Proxy',
+      title: localizations.appProxy,
       searchState: AppBarSearchState(
         onSearch: (query) =>
             ref.read(appProxyProvider.notifier).setSearchQuery(query),
       ),
       actions: [
         IconButton(
-          tooltip: isZh ? '浏览 EXE 添加应用' : 'Browse EXE',
+          tooltip: localizations.appProxyBrowseExe,
           onPressed: _handlePickExecutable,
           icon: const GlyphIcon(AppGlyphs.addCircle),
         ),
         IconButton(
-          tooltip: isZh ? '刷新进程' : 'Refresh processes',
+          tooltip: localizations.appProxyRefreshProcesses,
           onPressed: () =>
               ref.read(appProxyProvider.notifier).refreshProcesses(),
           icon: const GlyphIcon(AppGlyphs.refresh),
@@ -234,7 +233,6 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                 children: [
                   _TunStatusBanner(
                     tunEnabled: tunEnabled,
-                    isZh: isZh,
                     onEnableTun: _handleEnableTun,
                   ),
                   if (invalidEntries.isNotEmpty || filteredProcessRuleCount > 0)
@@ -242,17 +240,12 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                       invalidCount: invalidEntries.isNotEmpty
                           ? invalidEntries.length
                           : filteredProcessRuleCount,
-                      isZh: isZh,
                     ),
                   if (state.migrationReport.hasUncertainRules)
-                    _UncertainMigrationBanner(
-                      report: state.migrationReport,
-                      isZh: isZh,
-                    ),
+                    _UncertainMigrationBanner(report: state.migrationReport),
                   if (state.runningProcesses.hasError ||
                       state.lastRefreshFailed)
                     _ProcessErrorBanner(
-                      isZh: isZh,
                       onRetry: () => ref
                           .read(appProxyProvider.notifier)
                           .refreshProcesses(),
@@ -266,7 +259,6 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                     runningCount: allEntries
                         .where((item) => item.isRunning)
                         .length,
-                    isZh: isZh,
                     onChanged: (filter) =>
                         ref.read(appProxyProvider.notifier).setFilter(filter),
                   ),
@@ -280,9 +272,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                 isEmpty: filteredEntries.isEmpty,
                 isSearching: state.searchQuery.trim().isNotEmpty,
                 nullStatus: NullStatus(
-                  label: isZh
-                      ? '暂无匹配应用，可点击右上角刷新进程或手动浏览 EXE'
-                      : 'No matching apps. Refresh processes or browse an EXE.',
+                  label: localizations.appProxyEmptyTip,
                   illustration: NullStatusIllustration.rules,
                 ),
                 child: PrismListView(
@@ -302,7 +292,6 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
                         entry: entry,
                         availableGroups: availableGroups,
                         resolvedMainExit: resolvedMainExit,
-                        isZh: isZh,
                         onModeSelected:
                             (mode, {proxyGroup, followActiveExit = false}) {
                               unawaited(
@@ -369,27 +358,19 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
 }
 
 class _TunStatusBanner extends StatelessWidget {
-  const _TunStatusBanner({
-    required this.tunEnabled,
-    required this.isZh,
-    required this.onEnableTun,
-  });
+  const _TunStatusBanner({required this.tunEnabled, required this.onEnableTun});
 
   final bool tunEnabled;
-  final bool isZh;
   final VoidCallback onEnableTun;
 
   @override
   Widget build(BuildContext context) {
+    final localizations = context.appLocalizations;
     final colorScheme = context.colorScheme;
     final accent = tunEnabled ? colorScheme.primary : colorScheme.error;
     final message = tunEnabled
-        ? (isZh
-              ? 'TUN 模式已开启（规则作用于全局配置，PROCESS-PATH 规则优先于域名与默认规则；DIRECT 仍经 TUN/内核按直连策略出站）。'
-              : 'TUN is enabled (rules apply globally across profiles; PROCESS-PATH takes precedence over domain rules; DIRECT still routes via DIRECT).')
-        : (isZh
-              ? 'TUN 模式未开启：Windows 下 PROCESS-PATH 应用分流依赖 TUN 接管流量，未开启时规则不会对未走系统代理的应用生效。'
-              : 'TUN is off: Windows PROCESS-PATH per-app routing requires TUN to capture app traffic.');
+        ? localizations.appProxyTunOnTip
+        : localizations.appProxyTunOffTip;
 
     return DecoratedBox(
       decoration: ShapeDecoration(
@@ -420,7 +401,7 @@ class _TunStatusBanner extends StatelessWidget {
             if (!tunEnabled)
               TonalButton(
                 size: TonalButtonSize.compact,
-                label: isZh ? '开启 TUN' : 'Enable TUN',
+                label: localizations.appProxyEnableTun,
                 onPressed: onEnableTun,
               ),
           ],
@@ -431,13 +412,13 @@ class _TunStatusBanner extends StatelessWidget {
 }
 
 class _InvalidGroupBanner extends StatelessWidget {
-  const _InvalidGroupBanner({required this.invalidCount, required this.isZh});
+  const _InvalidGroupBanner({required this.invalidCount});
 
   final int invalidCount;
-  final bool isZh;
 
   @override
   Widget build(BuildContext context) {
+    final localizations = context.appLocalizations;
     final colorScheme = context.colorScheme;
     return DecoratedBox(
       decoration: ShapeDecoration(
@@ -455,9 +436,7 @@ class _InvalidGroupBanner extends StatelessWidget {
             GlyphIcon(AppGlyphs.warning, size: 18, color: colorScheme.error),
             Expanded(
               child: Text(
-                isZh
-                    ? '有 $invalidCount 条应用代理规则指向当前配置中不存在的代理组，已从生成配置安全过滤（不会静默改为 DIRECT）。建议切换为“跟随当前配置主出口”。'
-                    : '$invalidCount app proxy rule(s) reference a proxy group missing in the active profile and were safely excluded from generated YAML. Consider switching them to "Follow active main exit".',
+                localizations.appProxyInvalidGroups(invalidCount),
                 style: AppTextStyle.footnote
                     .of(context)
                     .copyWith(color: colorScheme.onSurface),
@@ -471,13 +450,13 @@ class _InvalidGroupBanner extends StatelessWidget {
 }
 
 class _UncertainMigrationBanner extends StatelessWidget {
-  const _UncertainMigrationBanner({required this.report, required this.isZh});
+  const _UncertainMigrationBanner({required this.report});
 
   final AppProxyMigrationReport report;
-  final bool isZh;
 
   @override
   Widget build(BuildContext context) {
+    final localizations = context.appLocalizations;
     final colorScheme = context.colorScheme;
     final count = report.uncertainRules.length;
     return DecoratedBox(
@@ -496,9 +475,7 @@ class _UncertainMigrationBanner extends StatelessWidget {
             GlyphIcon(AppGlyphs.warning, size: 18, color: colorScheme.warning),
             Expanded(
               child: Text(
-                isZh
-                    ? '检测到 $count 条自定义配置中的非标准 PROCESS-PATH 规则，已保留在原配置私有规则中未自动迁移。'
-                    : '$count non-standard PROCESS-PATH rule(s) in custom profiles were preserved in private rules without automatic migration.',
+                localizations.appProxyUncertainRules(count),
                 style: AppTextStyle.footnote
                     .of(context)
                     .copyWith(color: colorScheme.onSurface),
@@ -512,13 +489,13 @@ class _UncertainMigrationBanner extends StatelessWidget {
 }
 
 class _ProcessErrorBanner extends StatelessWidget {
-  const _ProcessErrorBanner({required this.isZh, required this.onRetry});
+  const _ProcessErrorBanner({required this.onRetry});
 
-  final bool isZh;
   final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
+    final localizations = context.appLocalizations;
     final colorScheme = context.colorScheme;
     return DecoratedBox(
       decoration: ShapeDecoration(
@@ -536,9 +513,7 @@ class _ProcessErrorBanner extends StatelessWidget {
             GlyphIcon(AppGlyphs.error, size: 18, color: colorScheme.error),
             Expanded(
               child: Text(
-                isZh
-                    ? '获取运行中进程失败，仍可管理已保存或手动添加的应用。'
-                    : 'Failed to enumerate running processes. Saved apps remain editable.',
+                localizations.appProxyProcessesFailed,
                 style: AppTextStyle.footnote
                     .of(context)
                     .copyWith(color: colorScheme.onSurface),
@@ -546,7 +521,7 @@ class _ProcessErrorBanner extends StatelessWidget {
             ),
             TonalButton(
               size: TonalButtonSize.compact,
-              label: isZh ? '重试' : 'Retry',
+              label: localizations.retry,
               onPressed: onRetry,
             ),
           ],
@@ -562,7 +537,6 @@ class _FilterBar extends StatelessWidget {
     required this.totalCount,
     required this.configuredCount,
     required this.runningCount,
-    required this.isZh,
     required this.onChanged,
   });
 
@@ -570,28 +544,26 @@ class _FilterBar extends StatelessWidget {
   final int totalCount;
   final int configuredCount;
   final int runningCount;
-  final bool isZh;
   final ValueChanged<AppProxyFilter> onChanged;
 
   @override
   Widget build(BuildContext context) {
+    final localizations = context.appLocalizations;
     return Row(
       spacing: 8,
       children: [
         _FilterChipButton(
-          label: isZh ? '全部 ($totalCount)' : 'All ($totalCount)',
+          label: localizations.appProxyFilterAll(totalCount),
           selected: filter == AppProxyFilter.all,
           onTap: () => onChanged(AppProxyFilter.all),
         ),
         _FilterChipButton(
-          label: isZh
-              ? '已配置 ($configuredCount)'
-              : 'Configured ($configuredCount)',
+          label: localizations.appProxyFilterConfigured(configuredCount),
           selected: filter == AppProxyFilter.configured,
           onTap: () => onChanged(AppProxyFilter.configured),
         ),
         _FilterChipButton(
-          label: isZh ? '运行中 ($runningCount)' : 'Running ($runningCount)',
+          label: localizations.appProxyFilterRunning(runningCount),
           selected: filter == AppProxyFilter.running,
           onTap: () => onChanged(AppProxyFilter.running),
         ),
@@ -639,7 +611,6 @@ class _AppProxyRow extends StatelessWidget {
     required this.entry,
     required this.availableGroups,
     required this.resolvedMainExit,
-    required this.isZh,
     required this.onModeSelected,
     this.onRemoveManual,
   });
@@ -647,7 +618,6 @@ class _AppProxyRow extends StatelessWidget {
   final AppProxyEntry entry;
   final List<String> availableGroups;
   final String resolvedMainExit;
-  final bool isZh;
   final void Function(
     AppProxyMode? mode, {
     String? proxyGroup,
@@ -658,12 +628,13 @@ class _AppProxyRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final localizations = context.appLocalizations;
     final colorScheme = context.colorScheme;
     final validGroup = hasValidProxyGroup(entry, availableGroups);
     final statusText = entry.isRunning
         ? 'PID: ${entry.pidSummary}'
-        : (isZh ? '未运行' : 'Not running');
-    final modeLabel = _modeLabel(entry, validGroup);
+        : localizations.notRunning;
+    final modeLabel = _modeLabel(entry, validGroup, localizations);
     final modeColor = switch (entry.mode) {
       AppProxyMode.proxy =>
         validGroup ? colorScheme.primary : colorScheme.error,
@@ -695,7 +666,7 @@ class _AppProxyRow extends StatelessWidget {
           ),
           if (!entry.pathExists)
             TonalChip(
-              label: isZh ? '路径不存在' : 'Missing',
+              label: localizations.appProxyPathMissing,
               color: colorScheme.error.opacity15,
               foregroundColor: colorScheme.error,
             ),
@@ -735,14 +706,12 @@ class _AppProxyRow extends StatelessWidget {
         popupBuilder: (_) => PopupMenu(
           items: [
             PopupMenuItem(
-              label: isZh ? '默认（清除规则）' : 'Default (Clear rule)',
+              label: localizations.appProxyModeDefault,
               checked: entry.mode == null,
               onPressed: () => onModeSelected(null),
             ),
             PopupMenuItem(
-              label: isZh
-                  ? '跟随当前配置主出口 ($resolvedMainExit)'
-                  : 'Follow active main exit ($resolvedMainExit)',
+              label: localizations.appProxyFollowActiveExit(resolvedMainExit),
               checked: entry.mode == AppProxyMode.proxy && entry.isLogicalExit,
               onPressed: () =>
                   onModeSelected(AppProxyMode.proxy, followActiveExit: true),
@@ -766,7 +735,9 @@ class _AppProxyRow extends StatelessWidget {
                       !entry.isLogicalExit &&
                       entry.targetGroup == group,
                   section: group == availableGroups.first
-                      ? PopupMenuSection(title: isZh ? '指定代理组' : 'Proxy Group')
+                      ? PopupMenuSection(
+                          title: localizations.appProxyProxyGroupSection,
+                        )
                       : null,
                   onPressed: () =>
                       onModeSelected(AppProxyMode.proxy, proxyGroup: group),
@@ -774,9 +745,9 @@ class _AppProxyRow extends StatelessWidget {
             if (onRemoveManual != null)
               PopupMenuItem(
                 glyph: AppGlyphs.delete,
-                label: isZh ? '从手动列表移除' : 'Remove manual entry',
+                label: localizations.appProxyRemoveManual,
                 section: PopupMenuSection(
-                  title: isZh ? '手动添加记录' : 'Manual Entry',
+                  title: localizations.appProxyManualSection,
                 ),
                 onPressed: onRemoveManual,
               ),
@@ -786,21 +757,23 @@ class _AppProxyRow extends StatelessWidget {
     );
   }
 
-  String _modeLabel(AppProxyEntry entry, bool validGroup) {
+  String _modeLabel(
+    AppProxyEntry entry,
+    bool validGroup,
+    AppLocalizations localizations,
+  ) {
     return switch (entry.mode) {
       AppProxyMode.proxy =>
         entry.isLogicalExit
-            ? (isZh
-                  ? '跟随主出口 ($resolvedMainExit)'
-                  : 'Main exit ($resolvedMainExit)')
+            ? localizations.appProxyMainExit(resolvedMainExit)
             : (validGroup
                   ? 'PROXY · ${entry.targetGroup}'
-                  : (isZh
-                        ? '无效组: ${entry.targetGroup ?? ''}'
-                        : 'Invalid: ${entry.targetGroup ?? ''}')),
+                  : localizations.appProxyInvalidGroup(
+                      entry.targetGroup ?? '',
+                    )),
       AppProxyMode.direct => 'DIRECT',
       AppProxyMode.block => 'BLOCK',
-      null => isZh ? '默认' : 'Default',
+      null => localizations.defaultText,
     };
   }
 }

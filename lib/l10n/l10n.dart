@@ -7733,6 +7733,192 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Kept in memory only; gone when the app restarts'**
   String get ruleScopeSessionNote;
+
+  /// No description provided for @appProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'App Proxy'**
+  String get appProxy;
+
+  /// No description provided for @appProxyPathAlreadyAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Application path is already in the list'**
+  String get appProxyPathAlreadyAdded;
+
+  /// No description provided for @appProxyBrowseExe.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse EXE'**
+  String get appProxyBrowseExe;
+
+  /// No description provided for @appProxyRefreshProcesses.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh processes'**
+  String get appProxyRefreshProcesses;
+
+  /// No description provided for @appProxyTunOnTip.
+  ///
+  /// In en, this message translates to:
+  /// **'TUN is enabled (rules apply globally across profiles; PROCESS-PATH takes precedence over domain rules; DIRECT still routes via DIRECT).'**
+  String get appProxyTunOnTip;
+
+  /// No description provided for @appProxyTunOffTip.
+  ///
+  /// In en, this message translates to:
+  /// **'TUN is off: Windows PROCESS-PATH per-app routing requires TUN to capture app traffic.'**
+  String get appProxyTunOffTip;
+
+  /// No description provided for @appProxyEnableTun.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable TUN'**
+  String get appProxyEnableTun;
+
+  /// No description provided for @appProxyInvalidGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} app proxy rule(s) reference a proxy group missing in the active profile and were safely excluded from generated YAML. Consider switching them to \"Follow active main exit\".'**
+  String appProxyInvalidGroups(int count);
+
+  /// No description provided for @appProxyUncertainRules.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} non-standard PROCESS-PATH rule(s) in custom profiles were preserved in private rules without automatic migration.'**
+  String appProxyUncertainRules(int count);
+
+  /// No description provided for @appProxyProcessesFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to enumerate running processes. Saved apps remain editable.'**
+  String get appProxyProcessesFailed;
+
+  /// No description provided for @appProxyEmptyTip.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching apps. Refresh processes or browse an EXE.'**
+  String get appProxyEmptyTip;
+
+  /// No description provided for @appProxyFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All ({count})'**
+  String appProxyFilterAll(int count);
+
+  /// No description provided for @appProxyFilterConfigured.
+  ///
+  /// In en, this message translates to:
+  /// **'Configured ({count})'**
+  String appProxyFilterConfigured(int count);
+
+  /// No description provided for @appProxyFilterRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Running ({count})'**
+  String appProxyFilterRunning(int count);
+
+  /// No description provided for @appProxyPathMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing'**
+  String get appProxyPathMissing;
+
+  /// No description provided for @appProxyModeDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default (Clear rule)'**
+  String get appProxyModeDefault;
+
+  /// No description provided for @appProxyFollowActiveExit.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow active main exit ({group})'**
+  String appProxyFollowActiveExit(String group);
+
+  /// No description provided for @appProxyProxyGroupSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy Group'**
+  String get appProxyProxyGroupSection;
+
+  /// No description provided for @appProxyManualSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual Entry'**
+  String get appProxyManualSection;
+
+  /// No description provided for @appProxyRemoveManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove manual entry'**
+  String get appProxyRemoveManual;
+
+  /// No description provided for @appProxyMainExit.
+  ///
+  /// In en, this message translates to:
+  /// **'Main exit ({group})'**
+  String appProxyMainExit(String group);
+
+  /// No description provided for @appProxyInvalidGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid: {group}'**
+  String appProxyInvalidGroup(String group);
+
+  /// No description provided for @appProxyNoGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'The active profile has no proxy group. Load or switch to a valid subscription first.'**
+  String get appProxyNoGroups;
+
+  /// No description provided for @appProxyGroupMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy group \"{group}\" does not exist in the active profile'**
+  String appProxyGroupMissing(String group);
+
+  /// No description provided for @appProxyPathEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Application path cannot be empty'**
+  String get appProxyPathEmpty;
+
+  /// No description provided for @appProxyPathHasComma.
+  ///
+  /// In en, this message translates to:
+  /// **'Application path cannot contain a comma (,); a valid PROCESS-PATH rule cannot be generated'**
+  String get appProxyPathHasComma;
+
+  /// No description provided for @tunDeviceName.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual Adapter Name'**
+  String get tunDeviceName;
+
+  /// No description provided for @tunDeviceNameEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Adapter name cannot be empty'**
+  String get tunDeviceNameEmpty;
+
+  /// No description provided for @tunDeviceNameTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'Adapter name must be at most {max} characters'**
+  String tunDeviceNameTooLong(int max);
+
+  /// No description provided for @tunDeviceNameInvalidChars.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot contain \\ / : * ? \" < > | or control characters'**
+  String get tunDeviceNameInvalidChars;
+
+  /// No description provided for @tunDeviceNameUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Adapter name updated to \"{name}\". Toggle TUN or restart FlClash if Windows keeps the old name.'**
+  String tunDeviceNameUpdated(String name);
 }
 
 class _AppLocalizationsDelegate

@@ -192,10 +192,9 @@ class _AppProxyItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     return ListItem.open(
       leading: const GlyphIcon(AppGlyphs.appsList),
-      title: Text(isZh ? '应用代理' : 'App Proxy'),
+      title: Text(context.appLocalizations.appProxy),
       widget: const AppProxyView(),
     );
   }

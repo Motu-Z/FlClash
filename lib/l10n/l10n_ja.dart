@@ -4208,4 +4208,124 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ruleScopeSessionNote => 'メモリ上のみ。アプリを再起動すると失われます';
+
+  @override
+  String get appProxy => 'アプリプロキシ';
+
+  @override
+  String get appProxyPathAlreadyAdded => 'このアプリのパスはすでに一覧にあります';
+
+  @override
+  String get appProxyBrowseExe => 'EXE を参照して追加';
+
+  @override
+  String get appProxyRefreshProcesses => 'プロセスを更新';
+
+  @override
+  String get appProxyTunOnTip =>
+      'TUN は有効です（ルールはすべてのプロファイルに適用され、PROCESS-PATH はドメインルールより優先されます。DIRECT も DIRECT 経由で送信されます）。';
+
+  @override
+  String get appProxyTunOffTip =>
+      'TUN が無効です。Windows の PROCESS-PATH によるアプリ別振り分けは、TUN がトラフィックを取得することが前提です。';
+
+  @override
+  String get appProxyEnableTun => 'TUN を有効化';
+
+  @override
+  String appProxyInvalidGroups(int count) {
+    return '$count 件のアプリプロキシルールが現在のプロファイルに存在しないプロキシグループを参照しているため、生成される YAML から安全に除外しました。「現在のメイン出口に追従」への切り替えを検討してください。';
+  }
+
+  @override
+  String appProxyUncertainRules(int count) {
+    return 'カスタムプロファイル内の非標準の PROCESS-PATH ルール $count 件は、自動移行せずプライベートルールとして保持しました。';
+  }
+
+  @override
+  String get appProxyProcessesFailed =>
+      '実行中のプロセスの取得に失敗しました。保存済みのアプリは引き続き編集できます。';
+
+  @override
+  String get appProxyEmptyTip => '一致するアプリがありません。プロセスを更新するか EXE を参照してください。';
+
+  @override
+  String appProxyFilterAll(int count) {
+    return 'すべて ($count)';
+  }
+
+  @override
+  String appProxyFilterConfigured(int count) {
+    return '設定済み ($count)';
+  }
+
+  @override
+  String appProxyFilterRunning(int count) {
+    return '実行中 ($count)';
+  }
+
+  @override
+  String get appProxyPathMissing => 'パスが見つかりません';
+
+  @override
+  String get appProxyModeDefault => '既定（ルールを解除）';
+
+  @override
+  String appProxyFollowActiveExit(String group) {
+    return '現在のメイン出口に追従（$group）';
+  }
+
+  @override
+  String get appProxyProxyGroupSection => 'プロキシグループを指定';
+
+  @override
+  String get appProxyManualSection => '手動追加';
+
+  @override
+  String get appProxyRemoveManual => '手動追加から削除';
+
+  @override
+  String appProxyMainExit(String group) {
+    return 'メイン出口に追従（$group）';
+  }
+
+  @override
+  String appProxyInvalidGroup(String group) {
+    return '無効: $group';
+  }
+
+  @override
+  String get appProxyNoGroups =>
+      '現在のプロファイルには利用できるプロキシグループがありません。先に有効なサブスクリプションを読み込むか切り替えてください。';
+
+  @override
+  String appProxyGroupMissing(String group) {
+    return 'プロキシグループ「$group」は現在のプロファイルに存在しません';
+  }
+
+  @override
+  String get appProxyPathEmpty => 'アプリのパスは空にできません';
+
+  @override
+  String get appProxyPathHasComma =>
+      'アプリのパスにカンマ (,) は使用できません。有効な PROCESS-PATH ルールを生成できません';
+
+  @override
+  String get tunDeviceName => '仮想アダプター名';
+
+  @override
+  String get tunDeviceNameEmpty => 'アダプター名は空にできません';
+
+  @override
+  String tunDeviceNameTooLong(int max) {
+    return 'アダプター名は $max 文字以内にしてください';
+  }
+
+  @override
+  String get tunDeviceNameInvalidChars => '\\ / : * ? \" < > | や制御文字は使用できません';
+
+  @override
+  String tunDeviceNameUpdated(String name) {
+    return 'アダプター名を「$name」に更新しました。すぐに反映されない場合は TUN を切り替えるか FlClash を再起動してください';
+  }
 }

@@ -4286,4 +4286,125 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ruleScopeSessionNote => '메모리에만 보관되며 앱을 다시 시작하면 사라집니다';
+
+  @override
+  String get appProxy => '앱 프록시';
+
+  @override
+  String get appProxyPathAlreadyAdded => '이 앱 경로는 이미 목록에 있습니다';
+
+  @override
+  String get appProxyBrowseExe => 'EXE 찾아보기';
+
+  @override
+  String get appProxyRefreshProcesses => '프로세스 새로고침';
+
+  @override
+  String get appProxyTunOnTip =>
+      'TUN이 켜져 있습니다(규칙은 모든 프로필에 적용되며 PROCESS-PATH가 도메인 규칙보다 우선합니다. DIRECT도 DIRECT로 나갑니다).';
+
+  @override
+  String get appProxyTunOffTip =>
+      'TUN이 꺼져 있습니다. Windows에서 PROCESS-PATH 앱별 분기는 트래픽을 TUN이 잡아야 동작합니다.';
+
+  @override
+  String get appProxyEnableTun => 'TUN 켜기';
+
+  @override
+  String appProxyInvalidGroups(int count) {
+    return '$count개의 앱 프록시 규칙이 현재 프로필에 없는 프록시 그룹을 참조하여 생성된 YAML에서 안전하게 제외되었습니다. \"현재 메인 출구 따르기\"로 전환하는 것을 권장합니다.';
+  }
+
+  @override
+  String appProxyUncertainRules(int count) {
+    return '사용자 지정 프로필의 비표준 PROCESS-PATH 규칙 $count개를 자동 이전하지 않고 비공개 규칙으로 보존했습니다.';
+  }
+
+  @override
+  String get appProxyProcessesFailed =>
+      '실행 중인 프로세스를 가져오지 못했습니다. 저장된 앱은 계속 편집할 수 있습니다.';
+
+  @override
+  String get appProxyEmptyTip => '일치하는 앱이 없습니다. 프로세스를 새로고침하거나 EXE를 찾아보세요.';
+
+  @override
+  String appProxyFilterAll(int count) {
+    return '전체 ($count)';
+  }
+
+  @override
+  String appProxyFilterConfigured(int count) {
+    return '설정됨 ($count)';
+  }
+
+  @override
+  String appProxyFilterRunning(int count) {
+    return '실행 중 ($count)';
+  }
+
+  @override
+  String get appProxyPathMissing => '경로 없음';
+
+  @override
+  String get appProxyModeDefault => '기본(규칙 지우기)';
+
+  @override
+  String appProxyFollowActiveExit(String group) {
+    return '현재 메인 출구 따르기($group)';
+  }
+
+  @override
+  String get appProxyProxyGroupSection => '프록시 그룹 지정';
+
+  @override
+  String get appProxyManualSection => '수동 추가';
+
+  @override
+  String get appProxyRemoveManual => '수동 목록에서 제거';
+
+  @override
+  String appProxyMainExit(String group) {
+    return '메인 출구 따르기($group)';
+  }
+
+  @override
+  String appProxyInvalidGroup(String group) {
+    return '잘못된 그룹: $group';
+  }
+
+  @override
+  String get appProxyNoGroups =>
+      '현재 프로필에 사용할 수 있는 프록시 그룹이 없습니다. 먼저 유효한 구독을 불러오거나 전환하세요.';
+
+  @override
+  String appProxyGroupMissing(String group) {
+    return '프록시 그룹 \"$group\"이(가) 현재 프로필에 없습니다';
+  }
+
+  @override
+  String get appProxyPathEmpty => '앱 경로는 비워 둘 수 없습니다';
+
+  @override
+  String get appProxyPathHasComma =>
+      '앱 경로에 쉼표(,)를 넣을 수 없습니다. 유효한 PROCESS-PATH 규칙을 만들 수 없습니다';
+
+  @override
+  String get tunDeviceName => '가상 어댑터 이름';
+
+  @override
+  String get tunDeviceNameEmpty => '어댑터 이름은 비워 둘 수 없습니다';
+
+  @override
+  String tunDeviceNameTooLong(int max) {
+    return '어댑터 이름은 $max자 이하여야 합니다';
+  }
+
+  @override
+  String get tunDeviceNameInvalidChars =>
+      '\\ / : * ? \" < > | 또는 제어 문자를 포함할 수 없습니다';
+
+  @override
+  String tunDeviceNameUpdated(String name) {
+    return '어댑터 이름이 \"$name\"(으)로 업데이트되었습니다. 즉시 반영되지 않으면 TUN을 다시 켜거나 FlClash를 재시작하세요';
+  }
 }

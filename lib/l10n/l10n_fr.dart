@@ -4467,4 +4467,129 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get ruleScopeSessionNote =>
       'En mémoire seulement ; perdue au redémarrage de l’application';
+
+  @override
+  String get appProxy => 'Proxy par application';
+
+  @override
+  String get appProxyPathAlreadyAdded =>
+      'Le chemin de l’application est déjà dans la liste';
+
+  @override
+  String get appProxyBrowseExe => 'Parcourir un EXE';
+
+  @override
+  String get appProxyRefreshProcesses => 'Actualiser les processus';
+
+  @override
+  String get appProxyTunOnTip =>
+      'TUN est activé (les règles s’appliquent à tous les profils ; PROCESS-PATH prime sur les règles de domaine ; DIRECT passe toujours en direct).';
+
+  @override
+  String get appProxyTunOffTip =>
+      'TUN est désactivé : le routage par application PROCESS-PATH sous Windows suppose que TUN capture le trafic.';
+
+  @override
+  String get appProxyEnableTun => 'Activer TUN';
+
+  @override
+  String appProxyInvalidGroups(int count) {
+    return '$count règle(s) de proxy par application référencent un groupe absent du profil actif et ont été exclues du YAML généré. Pensez à les passer en « Suivre la sortie principale active ».';
+  }
+
+  @override
+  String appProxyUncertainRules(int count) {
+    return '$count règle(s) PROCESS-PATH non standard dans les profils personnalisés ont été conservées en règles privées, sans migration automatique.';
+  }
+
+  @override
+  String get appProxyProcessesFailed =>
+      'Impossible d’énumérer les processus en cours. Les applications enregistrées restent modifiables.';
+
+  @override
+  String get appProxyEmptyTip =>
+      'Aucune application correspondante. Actualisez les processus ou parcourez un EXE.';
+
+  @override
+  String appProxyFilterAll(int count) {
+    return 'Tout ($count)';
+  }
+
+  @override
+  String appProxyFilterConfigured(int count) {
+    return 'Configurées ($count)';
+  }
+
+  @override
+  String appProxyFilterRunning(int count) {
+    return 'En cours ($count)';
+  }
+
+  @override
+  String get appProxyPathMissing => 'Chemin introuvable';
+
+  @override
+  String get appProxyModeDefault => 'Par défaut (effacer la règle)';
+
+  @override
+  String appProxyFollowActiveExit(String group) {
+    return 'Suivre la sortie principale active ($group)';
+  }
+
+  @override
+  String get appProxyProxyGroupSection => 'Groupe de proxy';
+
+  @override
+  String get appProxyManualSection => 'Ajout manuel';
+
+  @override
+  String get appProxyRemoveManual => 'Retirer de la liste manuelle';
+
+  @override
+  String appProxyMainExit(String group) {
+    return 'Sortie principale ($group)';
+  }
+
+  @override
+  String appProxyInvalidGroup(String group) {
+    return 'Invalide : $group';
+  }
+
+  @override
+  String get appProxyNoGroups =>
+      'Le profil actif n’a aucun groupe de proxy. Chargez ou choisissez d’abord un abonnement valide.';
+
+  @override
+  String appProxyGroupMissing(String group) {
+    return 'Le groupe de proxy « $group » n’existe pas dans le profil actif';
+  }
+
+  @override
+  String get appProxyPathEmpty =>
+      'Le chemin de l’application ne peut pas être vide';
+
+  @override
+  String get appProxyPathHasComma =>
+      'Le chemin de l’application ne peut pas contenir de virgule (,) : aucune règle PROCESS-PATH valide ne peut être générée';
+
+  @override
+  String get tunDeviceName => 'Nom de l’adaptateur virtuel';
+
+  @override
+  String get tunDeviceNameEmpty =>
+      'Le nom de l’adaptateur ne peut pas être vide';
+
+  @override
+  String tunDeviceNameTooLong(int max) {
+    return 'Le nom de l’adaptateur ne doit pas dépasser $max caractères';
+  }
+
+  @override
+  String get tunDeviceNameInvalidChars =>
+      'Ne peut pas contenir \\ / : * ? \" < > | ni de caractères de contrôle';
+
+  @override
+  String tunDeviceNameUpdated(String name) {
+    return 'Nom de l’adaptateur mis à jour vers « $name ». Si Windows conserve l’ancien nom, basculez TUN ou redémarrez FlClash';
+  }
 }

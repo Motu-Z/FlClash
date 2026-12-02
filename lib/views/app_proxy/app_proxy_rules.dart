@@ -21,7 +21,7 @@ import 'app_proxy_models.dart';
       }
       final selected = proxyGroup?.trim();
       if (availableGroups.isEmpty) {
-        throw const MessageException('当前配置没有可用的代理组，请先加载或切换有效订阅');
+        throw MessageException(currentAppLocalizations.appProxyNoGroups);
       }
       if (selected != null &&
           selected.isNotEmpty &&
@@ -29,7 +29,9 @@ import 'app_proxy_models.dart';
         return (target: selected, customExit: false);
       }
       if (selected != null && selected.isNotEmpty) {
-        throw MessageException('代理组 "$selected" 在当前配置中不存在');
+        throw MessageException(
+          currentAppLocalizations.appProxyGroupMissing(selected),
+        );
       }
       return (target: availableGroups.first, customExit: false);
   }
@@ -60,10 +62,10 @@ Rule buildAppProxyRule({
 }) {
   final cleanedPath = executablePath.trim();
   if (cleanedPath.isEmpty) {
-    throw const MessageException('应用路径不能为空');
+    throw MessageException(currentAppLocalizations.appProxyPathEmpty);
   }
   if (cleanedPath.contains(',')) {
-    throw const MessageException('应用路径不能包含英文逗号 (,)，无法生成有效的 PROCESS-PATH 规则');
+    throw MessageException(currentAppLocalizations.appProxyPathHasComma);
   }
   final selection = resolveAppRuleSelection(
     mode: mode,

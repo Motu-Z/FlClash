@@ -4159,4 +4159,121 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ruleScopeSessionNote => '只存在于内存，应用重启后失效';
+
+  @override
+  String get appProxy => '应用代理';
+
+  @override
+  String get appProxyPathAlreadyAdded => '该应用路径已在列表中';
+
+  @override
+  String get appProxyBrowseExe => '浏览 EXE 添加应用';
+
+  @override
+  String get appProxyRefreshProcesses => '刷新进程';
+
+  @override
+  String get appProxyTunOnTip =>
+      'TUN 模式已开启（规则作用于全局配置，PROCESS-PATH 规则优先于域名与默认规则；DIRECT 仍经 TUN/内核按直连策略出站）。';
+
+  @override
+  String get appProxyTunOffTip =>
+      'TUN 模式未开启：Windows 下 PROCESS-PATH 应用分流依赖 TUN 接管流量，未开启时规则不会对未走系统代理的应用生效。';
+
+  @override
+  String get appProxyEnableTun => '开启 TUN';
+
+  @override
+  String appProxyInvalidGroups(int count) {
+    return '有 $count 条应用代理规则指向当前配置中不存在的代理组，已从生成配置安全过滤（不会静默改为 DIRECT）。建议切换为“跟随当前配置主出口”。';
+  }
+
+  @override
+  String appProxyUncertainRules(int count) {
+    return '检测到 $count 条自定义配置中的非标准 PROCESS-PATH 规则，已保留在原配置私有规则中未自动迁移。';
+  }
+
+  @override
+  String get appProxyProcessesFailed => '获取运行中进程失败，仍可管理已保存或手动添加的应用。';
+
+  @override
+  String get appProxyEmptyTip => '暂无匹配应用，可点击右上角刷新进程或手动浏览 EXE';
+
+  @override
+  String appProxyFilterAll(int count) {
+    return '全部 ($count)';
+  }
+
+  @override
+  String appProxyFilterConfigured(int count) {
+    return '已配置 ($count)';
+  }
+
+  @override
+  String appProxyFilterRunning(int count) {
+    return '运行中 ($count)';
+  }
+
+  @override
+  String get appProxyPathMissing => '路径不存在';
+
+  @override
+  String get appProxyModeDefault => '默认（清除规则）';
+
+  @override
+  String appProxyFollowActiveExit(String group) {
+    return '跟随当前配置主出口 ($group)';
+  }
+
+  @override
+  String get appProxyProxyGroupSection => '指定代理组';
+
+  @override
+  String get appProxyManualSection => '手动添加记录';
+
+  @override
+  String get appProxyRemoveManual => '从手动列表移除';
+
+  @override
+  String appProxyMainExit(String group) {
+    return '跟随主出口 ($group)';
+  }
+
+  @override
+  String appProxyInvalidGroup(String group) {
+    return '无效组: $group';
+  }
+
+  @override
+  String get appProxyNoGroups => '当前配置没有可用的代理组，请先加载或切换有效订阅';
+
+  @override
+  String appProxyGroupMissing(String group) {
+    return '代理组 \"$group\" 在当前配置中不存在';
+  }
+
+  @override
+  String get appProxyPathEmpty => '应用路径不能为空';
+
+  @override
+  String get appProxyPathHasComma => '应用路径不能包含英文逗号 (,)，无法生成有效的 PROCESS-PATH 规则';
+
+  @override
+  String get tunDeviceName => '虚拟网卡名称';
+
+  @override
+  String get tunDeviceNameEmpty => '虚拟网卡名称不能为空';
+
+  @override
+  String tunDeviceNameTooLong(int max) {
+    return '虚拟网卡名称不能超过 $max 个字符';
+  }
+
+  @override
+  String get tunDeviceNameInvalidChars => '不能包含 \\ / : * ? \" < > | 或控制字符';
+
+  @override
+  String tunDeviceNameUpdated(String name) {
+    return '虚拟网卡名称已更新为 \"$name\"；如适配器名称未立即变化，请重新开关 TUN 或重启 FlClash';
+  }
 }

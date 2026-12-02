@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/common/mitm_network.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/form/form.dart';
@@ -215,20 +216,19 @@ const maxWindowsTunDeviceNameLength = 127;
 
 final _invalidWindowsAdapterChars = RegExp(r'[\\/:*?"<>|\x00-\x1f]');
 
-String? validateWindowsTunDeviceName(String? value, {required bool isZh}) {
+String? validateWindowsTunDeviceName(
+  String? value,
+  AppLocalizations localizations,
+) {
   final trimmed = value?.trim() ?? '';
   if (trimmed.isEmpty) {
-    return isZh ? '虚拟网卡名称不能为空' : 'Adapter name cannot be empty';
+    return localizations.tunDeviceNameEmpty;
   }
   if (trimmed.length > maxWindowsTunDeviceNameLength) {
-    return isZh
-        ? '虚拟网卡名称不能超过 $maxWindowsTunDeviceNameLength 个字符'
-        : 'Adapter name must be at most $maxWindowsTunDeviceNameLength characters';
+    return localizations.tunDeviceNameTooLong(maxWindowsTunDeviceNameLength);
   }
   if (_invalidWindowsAdapterChars.hasMatch(trimmed)) {
-    return isZh
-        ? r'不能包含 \ / : * ? " < > | 或控制字符'
-        : r'Cannot contain \ / : * ? " < > | or control characters';
+    return localizations.tunDeviceNameInvalidChars;
   }
   return null;
 }
@@ -238,12 +238,11 @@ class TunDeviceItem extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     return ConfigTextItem(
-      title: (_) => isZh ? '虚拟网卡名称' : 'Virtual Adapter Name',
+      title: (l) => l.tunDeviceName,
       maxLength: maxWindowsTunDeviceNameLength,
       normalize: (value) => value.trim(),
-      validator: (value, _) => validateWindowsTunDeviceName(value, isZh: isZh),
+      validator: validateWindowsTunDeviceName,
       selector: patchClashConfigProvider.select((state) => state.tun.device),
       onChanged: (ref, value) {
         final tunEnabled = ref.read(patchClashConfigProvider).tun.enable;
@@ -252,9 +251,7 @@ class TunDeviceItem extends ConsumerWidget {
             .update((state) => state.copyWith.tun(device: value));
         if (tunEnabled) {
           dialogs.showBanner(
-            isZh
-                ? '虚拟网卡名称已更新为 "$value"；如适配器名称未立即变化，请重新开关 TUN 或重启 FlClash'
-                : 'Adapter name updated to "$value". Toggle TUN or restart FlClash if Windows keeps the old name.',
+            context.appLocalizations.tunDeviceNameUpdated(value),
             level: BannerLevel.info,
           );
         }

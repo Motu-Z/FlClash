@@ -6,8 +6,10 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_models.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_provider.dart';
+import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/views/config/network.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_api/rust_api.dart' show RunningProcessInfo;
@@ -95,14 +97,16 @@ void main() {
 
   group('Windows TUN virtual adapter name validation and config output', () {
     test('validates empty, length limit, and Windows invalid characters', () {
-      expect(validateWindowsTunDeviceName('', isZh: true), isNotNull);
-      expect(validateWindowsTunDeviceName('   ', isZh: false), isNotNull);
+      final zh = lookupAppLocalizations(const Locale('zh'));
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(validateWindowsTunDeviceName('', zh), zh.tunDeviceNameEmpty);
+      expect(validateWindowsTunDeviceName('   ', en), en.tunDeviceNameEmpty);
       expect(
         validateWindowsTunDeviceName(
           'A' * (maxWindowsTunDeviceNameLength + 1),
-          isZh: true,
+          zh,
         ),
-        isNotNull,
+        zh.tunDeviceNameTooLong(maxWindowsTunDeviceNameLength),
       );
       for (final bad in [
         r'a\b',
@@ -116,13 +120,13 @@ void main() {
         'a|b',
       ]) {
         expect(
-          validateWindowsTunDeviceName(bad, isZh: false),
-          isNotNull,
+          validateWindowsTunDeviceName(bad, en),
+          en.tunDeviceNameInvalidChars,
           reason: 'Expected $bad to be rejected',
         );
       }
-      expect(validateWindowsTunDeviceName('FlClash-ZMotu', isZh: true), isNull);
-      expect(validateWindowsTunDeviceName('工作网卡', isZh: true), isNull);
+      expect(validateWindowsTunDeviceName('FlClash-ZMotu', zh), isNull);
+      expect(validateWindowsTunDeviceName('工作网卡', zh), isNull);
     });
 
     test('writes custom tun.device into generated profile config', () async {
