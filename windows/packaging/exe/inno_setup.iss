@@ -1,6 +1,11 @@
 [Setup]
 AppId={{APP_ID}}
+; AppVerName is the name Setup, Apps & features and the uninstall entry show.
+; Left unset, Inno Setup appends AppVersion to it, so the app would be listed
+; as "FlClash 0.9.5+2026110401" instead of by its name.
+AppVerName={{DISPLAY_NAME}}
 AppVersion={{APP_VERSION}}
+VersionInfoVersion={{VERSION_INFO_VERSION}}
 AppName={{DISPLAY_NAME}}
 AppPublisher={{PUBLISHER_NAME}}
 AppPublisherURL={{PUBLISHER_URL}}

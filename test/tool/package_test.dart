@@ -254,7 +254,8 @@ hooks:
       );
 
       expect(variables['ARCH'], 'arm64');
-      expect(variables['APP_VERSION'], '0.9.4+2026111612');
+      expect(variables['APP_VERSION'], '0.9.4-pre.2');
+      expect(variables['VERSION_INFO_VERSION'], '0.9.4.0');
       expect(
         RegExp(r'\{\{([A-Z_]+)\}\}')
             .allMatches(template)
@@ -262,6 +263,30 @@ hooks:
             .where((name) => !variables.containsKey(name)),
         isEmpty,
       );
+    });
+
+    test('the installed app is named without its version', () {
+      final context = _context(ReleaseOs.windows, arch: ReleaseArch.arm64);
+      final config = context.makeConfig('exe');
+      final template = File(
+        'windows/packaging/exe/${config['script_template']}',
+      ).readAsStringSync();
+      final script = renderInnoScript(
+        template,
+        innoVariables(
+          context,
+          config,
+          sourceDir: 'stage',
+          outputBaseName: 'out',
+        ),
+      );
+
+      // Inno Setup appends AppVersion to AppVerName when it is left unset, and
+      // that name is what Setup, Apps & features and the uninstall entry show.
+      expect(script, contains('AppVerName=FlClash\n'));
+      expect(script, contains('AppVersion=0.9.4-pre.2\n'));
+      expect(script, contains('VersionInfoVersion=0.9.4.0\n'));
+      expect(script, isNot(contains('AppVersion=0.9.4+')));
     });
   });
 

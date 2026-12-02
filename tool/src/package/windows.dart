@@ -42,6 +42,23 @@ String isccPath() {
   return 'iscc';
 }
 
+/// The setup executable's own file version, which Windows reads as four
+/// numbers. A release version may carry a fork or nightly suffix, so only the
+/// numeric core of the pubspec version goes here; [innoVariables] passes the
+/// release version to `AppVersion` instead, where a suffix is allowed.
+String _fileVersion(String buildName) {
+  final parts = buildName.split('.').take(3).toList();
+  for (final part in parts) {
+    if (int.tryParse(part) == null) {
+      throw PackageError('pubspec version $buildName is not numeric');
+    }
+  }
+  while (parts.length < 3) {
+    parts.add('0');
+  }
+  return '${parts.join('.')}.0';
+}
+
 Map<String, String> innoVariables(
   PackageContext context,
   Map<String, dynamic> config, {
@@ -52,7 +69,8 @@ Map<String, String> innoVariables(
   return {
     'APP_ID': config['app_id'] as String,
     'APP_NAME': appName,
-    'APP_VERSION': context.pubspecVersion,
+    'APP_VERSION': context.version,
+    'VERSION_INFO_VERSION': _fileVersion(context.buildName),
     'DISPLAY_NAME': config['display_name'] as String,
     'PUBLISHER_NAME': config['publisher'] as String,
     'PUBLISHER_URL': config['publisher_url'] as String,
