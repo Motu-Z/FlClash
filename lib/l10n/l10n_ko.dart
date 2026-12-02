@@ -4214,7 +4214,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sameConditionRuleTitle => '같은 조건의 규칙이 있습니다';
 
   @override
-  String sameConditionRuleMessage(Object existing, Object target) {
+  String sameConditionRuleMessage(String existing, String target) {
     return '같은 조건의 규칙이 이미 있습니다:\n$existing\n\n대상을 $target(으)로 바꿀까요?';
   }
 
@@ -4237,7 +4237,7 @@ class AppLocalizationsKo extends AppLocalizations {
       '규칙을 만들 수 없습니다: 이 연결에 호스트, 대상 IP, 프로세스 경로가 없습니다.';
 
   @override
-  String ruleSaved(Object rule, Object scope) {
+  String ruleSaved(String scope, String rule) {
     return '$scope에 저장했습니다: $rule. 기존 연결은 자동으로 다시 일치하지 않습니다.';
   }
 

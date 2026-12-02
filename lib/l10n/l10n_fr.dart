@@ -4394,7 +4394,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get sameConditionRuleTitle => 'Condition identique existante';
 
   @override
-  String sameConditionRuleMessage(Object existing, Object target) {
+  String sameConditionRuleMessage(String existing, String target) {
     return 'Une règle ayant la même condition existe déjà :\n$existing\n\nRemplacer sa cible par $target ?';
   }
 
@@ -4417,7 +4417,7 @@ class AppLocalizationsFr extends AppLocalizations {
       'Impossible de créer la règle : la connexion n\'a ni domaine, ni IP de destination, ni chemin de processus.';
 
   @override
-  String ruleSaved(Object rule, Object scope) {
+  String ruleSaved(String scope, String rule) {
     return 'Enregistrée dans $scope : $rule. Les connexions existantes ne correspondront pas automatiquement.';
   }
 

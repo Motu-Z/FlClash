@@ -4341,7 +4341,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get sameConditionRuleTitle => 'Условие уже существует';
 
   @override
-  String sameConditionRuleMessage(Object existing, Object target) {
+  String sameConditionRuleMessage(String existing, String target) {
     return 'Правило с тем же условием уже есть:\n$existing\n\nЗаменить его назначение на $target?';
   }
 
@@ -4364,7 +4364,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Нельзя создать правило: у соединения нет домена, IP назначения и пути процесса.';
 
   @override
-  String ruleSaved(Object rule, Object scope) {
+  String ruleSaved(String scope, String rule) {
     return 'Сохранено в $scope: $rule. Существующие соединения не будут сопоставлены заново.';
   }
 

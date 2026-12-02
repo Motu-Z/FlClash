@@ -7630,7 +7630,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'A rule with the same condition already exists:\n{existing}\n\nUpdate its target to {target}?'**
-  String sameConditionRuleMessage(Object existing, Object target);
+  String sameConditionRuleMessage(String existing, String target);
 
   /// No description provided for @overwriteUpdate.
   ///
@@ -7666,7 +7666,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Saved to {scope}: {rule}. Existing connections will not re-match automatically.'**
-  String ruleSaved(Object rule, Object scope);
+  String ruleSaved(String scope, String rule);
 
   /// No description provided for @ruleDeleted.
   ///

@@ -4343,7 +4343,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sameConditionRuleTitle => 'Matching Condition Exists';
 
   @override
-  String sameConditionRuleMessage(Object existing, Object target) {
+  String sameConditionRuleMessage(String existing, String target) {
     return 'A rule with the same condition already exists:\n$existing\n\nUpdate its target to $target?';
   }
 
@@ -4366,7 +4366,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Cannot build a rule: the connection lacks a host, a destination IP, and a process path.';
 
   @override
-  String ruleSaved(Object rule, Object scope) {
+  String ruleSaved(String scope, String rule) {
     return 'Saved to $scope: $rule. Existing connections will not re-match automatically.';
   }
 

@@ -484,7 +484,7 @@ Future<void> openConnectionRuleFlow(
       : l.globalRules;
 
   dialogs.showBanner(
-    l.ruleSaved(ruleToSave.rawValue, scopeName),
+    l.ruleSaved(scopeName, ruleToSave.rawValue),
     level: BannerLevel.info,
   );
 

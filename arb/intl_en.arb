@@ -1452,5 +1452,25 @@
   "ruleWarningGlobalOverriddenByProfile": "Global rules hold the same condition with a different target ({rule}); the profile rule takes precedence.",
   "ruleWarningProcessShadows": "A PROCESS-PATH rule for the same process already exists ({rule}) and matches earlier, so this host or IP rule may be shadowed.",
   "ruleWarningProcessPathScope": "PROCESS-PATH applies to the entire process ahead of domain rules and affects every host it visits.",
-  "createRuleSetupTitle": "Create Rule from Connection"
+  "createRuleSetupTitle": "Create Rule from Connection",
+  "@ruleSaved": {
+    "placeholders": {
+      "scope": {
+        "type": "String"
+      },
+      "rule": {
+        "type": "String"
+      }
+    }
+  },
+  "@sameConditionRuleMessage": {
+    "placeholders": {
+      "existing": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  }
 }

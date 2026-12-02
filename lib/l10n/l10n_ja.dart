@@ -4136,7 +4136,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sameConditionRuleTitle => '同じ条件のルールがあります';
 
   @override
-  String sameConditionRuleMessage(Object existing, Object target) {
+  String sameConditionRuleMessage(String existing, String target) {
     return '同じ条件のルールが既に存在します:\n$existing\n\nターゲットを $target に更新しますか？';
   }
 
@@ -4159,7 +4159,7 @@ class AppLocalizationsJa extends AppLocalizations {
       'ルールを作成できません: この接続にはホスト、宛先 IP、プロセスパスのいずれもありません。';
 
   @override
-  String ruleSaved(Object rule, Object scope) {
+  String ruleSaved(String scope, String rule) {
     return '$scope に保存しました: $rule。既存の接続は自動では再一致しません。';
   }
 

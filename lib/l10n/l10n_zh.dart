@@ -4088,7 +4088,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sameConditionRuleTitle => '发现同条件规则';
 
   @override
-  String sameConditionRuleMessage(Object existing, Object target) {
+  String sameConditionRuleMessage(String existing, String target) {
     return '当前作用域已存在同条件规则：\n$existing\n\n是否将其目标更新为 $target？';
   }
 
@@ -4110,7 +4110,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noRuleCandidates => '当前连接缺少可用的域名、目标 IP 或进程路径，无法生成规则';
 
   @override
-  String ruleSaved(Object rule, Object scope) {
+  String ruleSaved(String scope, String rule) {
     return '已写入$scope：$rule。已建立的旧连接不会自动重匹配新规则。';
   }
 
