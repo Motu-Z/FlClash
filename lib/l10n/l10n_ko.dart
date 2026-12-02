@@ -4280,4 +4280,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String ruleDeletedReconnecting(String rule) {
     return '$rule을(를) 삭제했습니다. 구독 규칙에 따라 연결을 다시 여는 중입니다.';
   }
+
+  @override
+  String get sessionRules => '이번 실행';
+
+  @override
+  String get ruleScopeSessionNote => '메모리에만 보관되며 앱을 다시 시작하면 사라집니다';
 }

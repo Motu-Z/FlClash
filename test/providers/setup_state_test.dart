@@ -3,6 +3,7 @@ import 'package:fl_clash/database/database.dart' as db;
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/database.dart';
+import 'package:fl_clash/providers/session_rules.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -144,5 +145,64 @@ void main() {
     final state = await container.read(setupStateProvider(profile.id).future);
 
     expect(state.proxyDialers, {30: 'Relay'});
+  });
+
+  testWidgets('a rule for this run leads the added rules and outlives no run', (
+    tester,
+  ) async {
+    const profile = Profile(
+      id: 1,
+      type: ProfileType.url,
+      autoUpdateDuration: Duration.zero,
+    );
+    await testDatabase.profilesDao.putAll([profile.toCompanion()]);
+    await testDatabase.rulesDao.putRule(
+      Rule.parse('DOMAIN,own.com,DIRECT', id: 11),
+      profileId: profile.id,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        profilesProvider.overrideWith(() => TestProfiles([profile])),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const SizedBox.shrink(),
+      ),
+    );
+
+    container
+        .read(sessionRulesProvider.notifier)
+        .put(
+          SessionRule(
+            profileId: profile.id,
+            rule: Rule.parse('DOMAIN,own.com,REJECT', id: 12),
+          ),
+        );
+
+    final state = await container.read(setupStateProvider(profile.id).future);
+
+    // Ahead of the stored rule: it was written to override it for now.
+    expect(state.addedRules.map((rule) => rule.id), [12, 11]);
+    expect(state.addedRules.first.ruleTarget, 'REJECT');
+
+    final next = ProviderContainer(
+      overrides: [
+        profilesProvider.overrideWith(() => TestProfiles([profile])),
+      ],
+    );
+    addTearDown(next.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: next,
+        child: const SizedBox.shrink(),
+      ),
+    );
+
+    final nextState = await next.read(setupStateProvider(profile.id).future);
+
+    expect(nextState.addedRules.map((rule) => rule.id), [11]);
   });
 }

@@ -120,6 +120,12 @@ Future<SetupState> setupState(Ref ref, int? profileId) async {
       : null;
   List<ProxyGroup> proxyGroups = [];
   List<Rule> rules = [];
+  // Session rules come first: they were written to override what the profile
+  // and its added rules already say, and they last only as long as this run.
+  final sessionRules = [
+    for (final item in ref.watch(sessionRulesProvider))
+      if (item.profileId == profileId) item.rule,
+  ];
   List<Rule> addedRules = [];
   List<ClashProvider> clashProviders = [];
   Map<String, int> profileProviders = const {};
@@ -157,7 +163,7 @@ Future<SetupState> setupState(Ref ref, int? profileId) async {
     profileId: profileId,
     profileLastUpdateDate: profileLastUpdateDate,
     profileType: profileType,
-    addedRules: addedRules,
+    addedRules: [...sessionRules, ...addedRules],
     script: script,
     overrides: overrides,
     exitTargets: profile?.exitTargets ?? const {},

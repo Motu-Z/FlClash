@@ -7721,6 +7721,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Deleted {rule}. The connection is being reopened under the subscription rules.'**
   String ruleDeletedReconnecting(String rule);
+
+  /// No description provided for @sessionRules.
+  ///
+  /// In en, this message translates to:
+  /// **'This run'**
+  String get sessionRules;
+
+  /// No description provided for @ruleScopeSessionNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Kept in memory only; gone when the app restarts'**
+  String get ruleScopeSessionNote;
 }
 
 class _AppLocalizationsDelegate

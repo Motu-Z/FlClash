@@ -4409,4 +4409,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String ruleDeletedReconnecting(String rule) {
     return 'Deleted $rule. The connection is being reopened under the subscription rules.';
   }
+
+  @override
+  String get sessionRules => 'This run';
+
+  @override
+  String get ruleScopeSessionNote =>
+      'Kept in memory only; gone when the app restarts';
 }

@@ -1267,5 +1267,7 @@
   "createRuleSetupTitle": "接続からルールを作成",
   "localRule": "ローカルルール",
   "ruleReconnecting": "{scope} に保存しました: {rule}。適用するため接続をやり直しています。",
-  "ruleDeletedReconnecting": "{rule} を削除しました。サブスクリプションのルールで接続をやり直しています。"
+  "ruleDeletedReconnecting": "{rule} を削除しました。サブスクリプションのルールで接続をやり直しています。",
+  "sessionRules": "今回の実行",
+  "ruleScopeSessionNote": "メモリ上のみ。アプリを再起動すると失われます"
 }

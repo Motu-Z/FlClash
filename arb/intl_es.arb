@@ -1267,5 +1267,7 @@
   "createRuleSetupTitle": "Crear regla desde la conexión",
   "localRule": "Regla local",
   "ruleReconnecting": "Guardado en {scope}: {rule}. Se está reconectando para aplicarlo.",
-  "ruleDeletedReconnecting": "Se eliminó {rule}. Se está reconectando según las reglas de la suscripción."
+  "ruleDeletedReconnecting": "Se eliminó {rule}. Se está reconectando según las reglas de la suscripción.",
+  "sessionRules": "Esta ejecución",
+  "ruleScopeSessionNote": "Solo en memoria; se pierde al reiniciar la aplicación"
 }

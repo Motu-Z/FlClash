@@ -12,7 +12,8 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-enum ConnectionRuleScope { profile, global }
+/// Ordered by precedence: a rule of an earlier scope outranks a later one.
+enum ConnectionRuleScope { session, profile, global }
 
 class ConnectionRuleCandidate {
   const ConnectionRuleCandidate({
@@ -185,40 +186,34 @@ MatchedLocalRule? findMatchedLocalRule({
   required TrackerInfo trackerInfo,
   required List<Rule> profileRules,
   required List<Rule> globalRules,
+  List<Rule> sessionRules = const <Rule>[],
   bool supportsGlobalRules = true,
 }) {
+  // The order the core matches in: a session rule sits in front of the
+  // profile's own added rules, which sit in front of the global ones.
+  final scopes = <(ConnectionRuleScope, List<Rule>)>[
+    (ConnectionRuleScope.session, sessionRules),
+    (ConnectionRuleScope.profile, profileRules),
+    if (supportsGlobalRules) (ConnectionRuleScope.global, globalRules),
+  ];
   final action = _ruleActionFromTrackerName(trackerInfo.rule);
   final payload = trackerInfo.rulePayload.trim();
   if (action != null && payload.isNotEmpty) {
     final targetKey = normalizeRuleMatchContent(action, payload);
-    for (final rule in profileRules) {
-      if (rule.ruleAction == action &&
-          normalizeRuleMatchContent(action, rule.content ?? '') == targetKey) {
-        return MatchedLocalRule(rule: rule, scope: ConnectionRuleScope.profile);
-      }
-    }
-    if (supportsGlobalRules) {
-      for (final rule in globalRules) {
+    for (final (scope, rules) in scopes) {
+      for (final rule in rules) {
         if (rule.ruleAction == action &&
             normalizeRuleMatchContent(action, rule.content ?? '') ==
                 targetKey) {
-          return MatchedLocalRule(
-            rule: rule,
-            scope: ConnectionRuleScope.global,
-          );
+          return MatchedLocalRule(rule: rule, scope: scope);
         }
       }
     }
   }
-  for (final rule in profileRules) {
-    if (localRuleMatchesMetadata(rule, trackerInfo.metadata)) {
-      return MatchedLocalRule(rule: rule, scope: ConnectionRuleScope.profile);
-    }
-  }
-  if (supportsGlobalRules) {
-    for (final rule in globalRules) {
+  for (final (scope, rules) in scopes) {
+    for (final rule in rules) {
       if (localRuleMatchesMetadata(rule, trackerInfo.metadata)) {
-        return MatchedLocalRule(rule: rule, scope: ConnectionRuleScope.global);
+        return MatchedLocalRule(rule: rule, scope: scope);
       }
     }
   }
@@ -229,7 +224,11 @@ List<ConnectionRuleScope> availableRuleScopes(Profile? profile) {
   if (profile == null) {
     return const [ConnectionRuleScope.global];
   }
-  return const [ConnectionRuleScope.profile, ConnectionRuleScope.global];
+  return const [
+    ConnectionRuleScope.profile,
+    ConnectionRuleScope.session,
+    ConnectionRuleScope.global,
+  ];
 }
 
 ConnectionRuleScope defaultRuleScopeForCandidate({
@@ -248,6 +247,7 @@ RuleConflictReport evaluateRuleConflicts({
   required ConnectionRuleScope targetScope,
   required List<Rule> profileRules,
   required List<Rule> globalRules,
+  List<Rule> sessionRules = const <Rule>[],
   bool supportsGlobalRules = true,
   required Metadata metadata,
   required AppLocalizations l,
@@ -258,9 +258,11 @@ RuleConflictReport evaluateRuleConflicts({
     candidate.content ?? '',
   );
   final target = (candidate.ruleTarget ?? '').trim();
-  final targetScopeRules = targetScope == ConnectionRuleScope.profile
-      ? profileRules
-      : globalRules;
+  final targetScopeRules = switch (targetScope) {
+    ConnectionRuleScope.profile => profileRules,
+    ConnectionRuleScope.global => globalRules,
+    ConnectionRuleScope.session => sessionRules,
+  };
 
   Rule? sameConditionRule;
   ConnectionRuleScope? sameConditionScope;
@@ -319,6 +321,7 @@ RuleConflictReport evaluateRuleConflicts({
       ? ''
       : normalizeWindowsExecutablePath(processPath);
   final combinedRules = [
+    ...sessionRules,
     ...profileRules,
     if (supportsGlobalRules) ...globalRules,
   ];
@@ -340,7 +343,15 @@ RuleConflictReport evaluateRuleConflicts({
       final inProfile = profileRules.any(
         (r) => r.id == shadowingProcessRule.id,
       );
-      if (inProfile || targetScope == ConnectionRuleScope.global) {
+      final inSession = sessionRules.any(
+        (r) => r.id == shadowingProcessRule.id,
+      );
+      final shadowScope = inSession
+          ? ConnectionRuleScope.session
+          : inProfile
+          ? ConnectionRuleScope.profile
+          : ConnectionRuleScope.global;
+      if (shadowScope.index <= targetScope.index) {
         warnings.add(
           l.ruleWarningProcessShadows(shadowingProcessRule.rawValue),
         );
@@ -375,6 +386,9 @@ Future<void> openConnectionRuleFlow(
       ? const <Rule>[]
       : await ref.read(profileRulesProvider(profile.id).future);
   final globalRules = await ref.read(globalRulesProvider.future);
+  final sessionRules = ref
+      .read(sessionRulesProvider.notifier)
+      .rulesOf(profile?.id);
   if (!context.mounted) {
     return;
   }
@@ -406,6 +420,7 @@ Future<void> openConnectionRuleFlow(
   }
 
   final exits = customExitsOf([
+    ...sessionRules,
     ...profileRules,
     ...globalRules,
     if (initialRule.customExit) initialRule,
@@ -424,6 +439,7 @@ Future<void> openConnectionRuleFlow(
     targetScope: targetScope,
     profileRules: profileRules,
     globalRules: globalRules,
+    sessionRules: sessionRules,
     supportsGlobalRules: supportsGlobal,
     metadata: trackerInfo.metadata,
     l: l,
@@ -468,7 +484,16 @@ Future<void> openConnectionRuleFlow(
     }
   }
 
-  if (targetScope == ConnectionRuleScope.profile && profile != null) {
+  if (targetScope == ConnectionRuleScope.session) {
+    ref
+        .read(sessionRulesProvider.notifier)
+        .put(SessionRule(profileId: profile?.id, rule: ruleToSave));
+    if (ref.exists(setupActionProvider)) {
+      ref
+          .read(setupActionProvider.notifier)
+          .applyProfileDebounce(silence: true);
+    }
+  } else if (targetScope == ConnectionRuleScope.profile && profile != null) {
     ref.read(profileRulesProvider(profile.id).notifier).put(ruleToSave);
     if (profile.type == ProfileType.custom && ref.exists(setupActionProvider)) {
       ref
@@ -479,9 +504,11 @@ Future<void> openConnectionRuleFlow(
     ref.read(globalRulesProvider.notifier).put(ruleToSave);
   }
 
-  final scopeName = targetScope == ConnectionRuleScope.profile
-      ? l.currentProfileRules
-      : l.globalRules;
+  final scopeName = switch (targetScope) {
+    ConnectionRuleScope.profile => l.currentProfileRules,
+    ConnectionRuleScope.session => l.sessionRules,
+    ConnectionRuleScope.global => l.globalRules,
+  };
 
   // A rule changes what the next connection under this condition does, so an
   // active one is reopened rather than left on the old rule: the point of
@@ -556,9 +583,19 @@ class _ConnectionRuleSetupSheetState extends State<_ConnectionRuleSetupSheet> {
   }
 
   String _scopeLabel(AppLocalizations l, ConnectionRuleScope scope) {
-    return scope == ConnectionRuleScope.profile
-        ? l.currentProfileRules
-        : l.globalRules;
+    return switch (scope) {
+      ConnectionRuleScope.profile => l.currentProfileRules,
+      ConnectionRuleScope.session => l.sessionRules,
+      ConnectionRuleScope.global => l.globalRules,
+    };
+  }
+
+  String _scopeNote(AppLocalizations l, ConnectionRuleScope scope) {
+    return switch (scope) {
+      ConnectionRuleScope.profile => l.ruleScopeProfileNote,
+      ConnectionRuleScope.session => l.ruleScopeSessionNote,
+      ConnectionRuleScope.global => l.ruleScopeGlobalNote,
+    };
   }
 
   @override
@@ -601,11 +638,7 @@ class _ConnectionRuleSetupSheetState extends State<_ConnectionRuleSetupSheet> {
             if (widget.scopes.length > 1)
               ListItem<ConnectionRuleScope>.options(
                 title: Text(l.ruleScope),
-                subtitle: Text(
-                  _selectedScope == ConnectionRuleScope.profile
-                      ? l.ruleScopeProfileNote
-                      : l.ruleScopeGlobalNote,
-                ),
+                subtitle: Text(_scopeNote(l, _selectedScope)),
                 options: widget.scopes,
                 value: _selectedScope,
                 textBuilder: (scope) => _scopeLabel(l, scope),
@@ -642,7 +675,14 @@ Future<void> deleteConnectionRule(
     return;
   }
   final profile = ref.read(currentProfileProvider);
-  if (matchedLocalRule.scope == ConnectionRuleScope.profile &&
+  if (matchedLocalRule.scope == ConnectionRuleScope.session) {
+    ref.read(sessionRulesProvider.notifier).del(rule.id);
+    if (ref.exists(setupActionProvider)) {
+      ref
+          .read(setupActionProvider.notifier)
+          .applyProfileDebounce(silence: true);
+    }
+  } else if (matchedLocalRule.scope == ConnectionRuleScope.profile &&
       profile != null) {
     ref.read(profileRulesProvider(profile.id).notifier).delAll([rule.id]);
     if (profile.type == ProfileType.custom && ref.exists(setupActionProvider)) {

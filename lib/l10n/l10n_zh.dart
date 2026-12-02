@@ -4153,4 +4153,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String ruleDeletedReconnecting(String rule) {
     return '已删除$rule。正在重新建立连接，使其回到订阅规则的匹配结果。';
   }
+
+  @override
+  String get sessionRules => '本次运行';
+
+  @override
+  String get ruleScopeSessionNote => '只存在于内存，应用重启后失效';
 }

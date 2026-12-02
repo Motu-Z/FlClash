@@ -1267,5 +1267,7 @@
   "createRuleSetupTitle": "Créer une règle depuis la connexion",
   "localRule": "Règle locale",
   "ruleReconnecting": "Enregistré dans {scope} : {rule}. Reconnexion en cours pour l’appliquer.",
-  "ruleDeletedReconnecting": "Règle {rule} supprimée. Reconnexion selon les règles de l’abonnement."
+  "ruleDeletedReconnecting": "Règle {rule} supprimée. Reconnexion selon les règles de l’abonnement.",
+  "sessionRules": "Cette exécution",
+  "ruleScopeSessionNote": "En mémoire seulement ; perdue au redémarrage de l’application"
 }

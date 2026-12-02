@@ -305,10 +305,12 @@ void main() {
         expect(availableRuleScopes(null), const [ConnectionRuleScope.global]);
         expect(availableRuleScopes(customProfile), const [
           ConnectionRuleScope.profile,
+          ConnectionRuleScope.session,
           ConnectionRuleScope.global,
         ]);
         expect(availableRuleScopes(normalProfile), const [
           ConnectionRuleScope.profile,
+          ConnectionRuleScope.session,
           ConnectionRuleScope.global,
         ]);
 
@@ -422,6 +424,31 @@ void main() {
       );
 
       expect(matched?.rule.id, 9004);
+    });
+
+    test('a rule for this run outranks the profile rule it overrides', () {
+      const profileRule = Rule(
+        id: 9010,
+        ruleAction: RuleAction.DOMAIN,
+        content: 'ads.example.com',
+        ruleTarget: 'DIRECT',
+      );
+      const sessionRule = Rule(
+        id: 9011,
+        ruleAction: RuleAction.DOMAIN,
+        content: 'ads.example.com',
+        ruleTarget: 'REJECT',
+      );
+
+      final matched = findMatchedLocalRule(
+        trackerInfo: _buildTracker(host: 'ads.example.com'),
+        profileRules: const [profileRule],
+        globalRules: const [],
+        sessionRules: const [sessionRule],
+      );
+
+      expect(matched?.rule.id, 9011);
+      expect(matched?.scope, ConnectionRuleScope.session);
     });
 
     test('matches nothing when no local condition covers the connection', () {
@@ -816,6 +843,70 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets('a rule for this run is kept out of the database', (
+      tester,
+    ) async {
+      const profile = Profile(
+        id: 23,
+        type: ProfileType.url,
+        autoUpdateDuration: Duration.zero,
+      );
+      final fakeProfile = _FakeProfileRules(const <Rule>[]);
+      final fakeGlobal = _FakeGlobalRules(const <Rule>[]);
+
+      await tester.pumpWidget(
+        TestApp(
+          wrapInProviderScope: true,
+          overrides: [
+            viewSizeProvider.overrideWithBuild((_, _) => const Size(1200, 800)),
+            currentProfileProvider.overrideWith((ref) => profile),
+            profileRulesProvider(23).overrideWith(() => fakeProfile),
+            globalRulesProvider.overrideWith(() => fakeGlobal),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              ref.watch(profileRulesProvider(23));
+              ref.watch(globalRulesProvider);
+              final count = ref.watch(sessionRulesProvider).length;
+              return Column(
+                children: [
+                  Text('session $count'),
+                  FilledButton(
+                    onPressed: () => openConnectionRuleFlow(
+                      context,
+                      ref,
+                      _buildTracker(host: 'api.example.com'),
+                    ),
+                    child: const Text('create'),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('create'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rule Scope'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('This run').last);
+      await tester.pumpAndSettle();
+
+      final l10n = currentAppLocalizations;
+      await tester.tap(find.byTooltip(l10n.save));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, l10n.save));
+      await tester.pumpAndSettle();
+
+      expect(find.text('session 1'), findsOneWidget);
+      expect(fakeProfile.saved, isEmpty);
+      expect(fakeGlobal.saved, isEmpty);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets(
       'handles exact duplicate, overwrite confirmation, and precedence warning in global scope',

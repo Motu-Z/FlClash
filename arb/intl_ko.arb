@@ -1267,5 +1267,7 @@
   "createRuleSetupTitle": "연결에서 규칙 만들기",
   "localRule": "로컬 규칙",
   "ruleReconnecting": "{scope}에 저장했습니다: {rule}. 적용을 위해 연결을 다시 여는 중입니다.",
-  "ruleDeletedReconnecting": "{rule}을(를) 삭제했습니다. 구독 규칙에 따라 연결을 다시 여는 중입니다."
+  "ruleDeletedReconnecting": "{rule}을(를) 삭제했습니다. 구독 규칙에 따라 연결을 다시 여는 중입니다.",
+  "sessionRules": "이번 실행",
+  "ruleScopeSessionNote": "메모리에만 보관되며 앱을 다시 시작하면 사라집니다"
 }

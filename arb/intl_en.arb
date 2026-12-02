@@ -1490,5 +1490,7 @@
         "type": "String"
       }
     }
-  }
+  },
+  "sessionRules": "This run",
+  "ruleScopeSessionNote": "Kept in memory only; gone when the app restarts"
 }

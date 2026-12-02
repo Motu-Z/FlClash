@@ -57,6 +57,11 @@ class TrackerLocalRuleSection extends ConsumerWidget {
         (ref.watch(profileDisabledRuleIdsProvider(profileId)).value ??
                 const <int>[])
             .toSet();
+    final sessionRules = ref
+        .watch(sessionRulesProvider)
+        .where((item) => item.profileId == profileId)
+        .map((item) => item.rule)
+        .toList();
     final matchedLocalRule = findMatchedLocalRule(
       trackerInfo: trackerInfo,
       profileRules: profileRules,
@@ -64,12 +69,18 @@ class TrackerLocalRuleSection extends ConsumerWidget {
         for (final rule in globalRules)
           if (!disabledRuleIds.contains(rule.id)) rule,
       ],
+      sessionRules: sessionRules,
     );
     if (matchedLocalRule == null) {
       return const SizedBox.shrink();
     }
     final rule = matchedLocalRule.rule;
     final isGlobal = matchedLocalRule.scope == ConnectionRuleScope.global;
+    final scopeLabel = switch (matchedLocalRule.scope) {
+      ConnectionRuleScope.profile => appLocalizations.currentProfileRules,
+      ConnectionRuleScope.session => appLocalizations.sessionRules,
+      ConnectionRuleScope.global => appLocalizations.globalRules,
+    };
     final close = TrackerMenuScope.of(context)?.close;
     return generateSection(
       atTop: atTop,
@@ -80,11 +91,7 @@ class TrackerLocalRuleSection extends ConsumerWidget {
             rule.rawValue,
             style: AppTextStyle.subheadline.of(context).toJetBrainsMono,
           ),
-          subtitle: Text(
-            isGlobal
-                ? appLocalizations.globalRules
-                : appLocalizations.currentProfileRules,
-          ),
+          subtitle: Text(scopeLabel),
           trailing: isGlobal
               ? Switch(
                   value: !disabledRuleIds.contains(rule.id),

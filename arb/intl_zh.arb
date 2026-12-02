@@ -1267,5 +1267,7 @@
   "createRuleSetupTitle": "从连接创建规则",
   "localRule": "本地规则",
   "ruleReconnecting": "已写入{scope}：{rule}。正在重新建立连接以应用新规则。",
-  "ruleDeletedReconnecting": "已删除{rule}。正在重新建立连接，使其回到订阅规则的匹配结果。"
+  "ruleDeletedReconnecting": "已删除{rule}。正在重新建立连接，使其回到订阅规则的匹配结果。",
+  "sessionRules": "本次运行",
+  "ruleScopeSessionNote": "只存在于内存，应用重启后失效"
 }

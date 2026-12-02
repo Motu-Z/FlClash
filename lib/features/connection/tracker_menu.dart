@@ -43,6 +43,7 @@ void watchConnectionRuleSources(WidgetRef ref) {
     ref.watch(profileRulesProvider(profile.id));
   }
   ref.watch(globalRulesProvider);
+  ref.watch(sessionRulesProvider);
 }
 
 /// What the ⋯ at the head of a connection's detail offers.
@@ -79,6 +80,7 @@ List<PopupMenuItem> trackerDetailMenuItems(
     trackerInfo: trackerInfo,
     profileRules: profileRules,
     globalRules: globalRules,
+    sessionRules: ref.read(sessionRulesProvider.notifier).rulesOf(profile?.id),
     supportsGlobalRules: true,
   );
   final close = TrackerMenuScope.of(context)?.close;

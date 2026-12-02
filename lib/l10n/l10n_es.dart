@@ -4457,4 +4457,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String ruleDeletedReconnecting(String rule) {
     return 'Se eliminó $rule. Se está reconectando según las reglas de la suscripción.';
   }
+
+  @override
+  String get sessionRules => 'Esta ejecución';
+
+  @override
+  String get ruleScopeSessionNote =>
+      'Solo en memoria; se pierde al reiniciar la aplicación';
 }

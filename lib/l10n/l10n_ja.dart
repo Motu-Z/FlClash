@@ -4202,4 +4202,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String ruleDeletedReconnecting(String rule) {
     return '$rule を削除しました。サブスクリプションのルールで接続をやり直しています。';
   }
+
+  @override
+  String get sessionRules => '今回の実行';
+
+  @override
+  String get ruleScopeSessionNote => 'メモリ上のみ。アプリを再起動すると失われます';
 }

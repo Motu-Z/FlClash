@@ -4407,4 +4407,11 @@ class AppLocalizationsRu extends AppLocalizations {
   String ruleDeletedReconnecting(String rule) {
     return '$rule удалено. Соединение переподключается по правилам подписки.';
   }
+
+  @override
+  String get sessionRules => 'Этот запуск';
+
+  @override
+  String get ruleScopeSessionNote =>
+      'Хранится только в памяти и исчезает при перезапуске';
 }

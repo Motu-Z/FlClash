@@ -526,6 +526,7 @@ void main() {
       final scopes = availableRuleScopes(customProfile);
       expect(scopes, const [
         ConnectionRuleScope.profile,
+        ConnectionRuleScope.session,
         ConnectionRuleScope.global,
       ]);
 
