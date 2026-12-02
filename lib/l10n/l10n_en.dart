@@ -4288,4 +4288,119 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get httpConditionTip =>
       'Conditions on one field match any of them, on different fields all.';
+
+  @override
+  String get createRuleFromConnection => 'Create rule from connection';
+
+  @override
+  String get createOverrideRule => 'Create override rule';
+
+  @override
+  String get editMatchedRule => 'Edit matched rule';
+
+  @override
+  String get deleteMatchedRule => 'Delete matched rule';
+
+  @override
+  String get rulePreset => 'Rule Preset';
+
+  @override
+  String get ruleType => 'Rule Type';
+
+  @override
+  String get ruleScope => 'Rule Scope';
+
+  @override
+  String get currentProfileRules => 'Current profile rules';
+
+  @override
+  String get globalRules => 'Global rules';
+
+  @override
+  String get entireProcess => 'entire process';
+
+  @override
+  String get entireProcessNote => 'Affects every connection of that process';
+
+  @override
+  String get ruleAffectsMatchingConnections =>
+      'Applies to every connection matching this condition, including the ones made later';
+
+  @override
+  String get ruleScopeProfileNote =>
+      'Applies to this profile only; takes precedence over global rules';
+
+  @override
+  String get ruleScopeGlobalNote =>
+      'Applies to all profiles (custom ones included)';
+
+  @override
+  String deleteRuleMessage(Object rule) {
+    return 'Delete $rule?\n\nEvery connection matching this condition is affected, and returns to the subscription rules once the rule is gone.';
+  }
+
+  @override
+  String get sameConditionRuleTitle => 'Matching Condition Exists';
+
+  @override
+  String sameConditionRuleMessage(Object existing, Object target) {
+    return 'A rule with the same condition already exists:\n$existing\n\nUpdate its target to $target?';
+  }
+
+  @override
+  String get overwriteUpdate => 'Overwrite';
+
+  @override
+  String get rulePrecedenceTitle => 'Rule Precedence Warning';
+
+  @override
+  String get rulePrecedenceContinue => 'Save Anyway';
+
+  @override
+  String identicalRuleExists(Object rule) {
+    return 'Identical rule already exists in the target scope: $rule';
+  }
+
+  @override
+  String get noRuleCandidates =>
+      'Cannot build a rule: the connection lacks a host, a destination IP, and a process path.';
+
+  @override
+  String ruleSaved(Object rule, Object scope) {
+    return 'Saved to $scope: $rule. Existing connections will not re-match automatically.';
+  }
+
+  @override
+  String ruleDeleted(Object rule) {
+    return 'Deleted $rule. Connections that matched it return to the subscription rules.';
+  }
+
+  @override
+  String get applyRuleToActiveTitle => 'Apply to Active Connection?';
+
+  @override
+  String get applyRuleToActiveMessage =>
+      'The connection is still active. Close only this connection so the client reconnects and matches the new rule?';
+
+  @override
+  String ruleWarningProfileShadowsGlobal(Object rule) {
+    return 'A rule with the same condition already exists in the current profile rules ($rule) and takes precedence over global rules, so the new rule is shadowed.';
+  }
+
+  @override
+  String ruleWarningGlobalOverriddenByProfile(Object rule) {
+    return 'Global rules hold the same condition with a different target ($rule); the profile rule takes precedence.';
+  }
+
+  @override
+  String ruleWarningProcessShadows(Object rule) {
+    return 'A PROCESS-PATH rule for the same process already exists ($rule) and matches earlier, so this host or IP rule may be shadowed.';
+  }
+
+  @override
+  String get ruleWarningProcessPathScope =>
+      'PROCESS-PATH applies to the entire process ahead of domain rules and affects every host it visits.';
+
+  @override
+  String get createRuleSetupTitle => 'Create Rule from Connection';
 }

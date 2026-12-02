@@ -4161,4 +4161,117 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get httpConditionTip =>
       '같은 필드의 조건은 하나만 맞으면 되고, 다른 필드의 조건은 모두 맞아야 합니다.';
+
+  @override
+  String get createRuleFromConnection => '연결에서 규칙 만들기';
+
+  @override
+  String get createOverrideRule => '우선 규칙 만들기';
+
+  @override
+  String get editMatchedRule => '일치한 규칙 편집';
+
+  @override
+  String get deleteMatchedRule => '일치한 규칙 삭제';
+
+  @override
+  String get rulePreset => '규칙 프리셋';
+
+  @override
+  String get ruleType => '규칙 유형';
+
+  @override
+  String get ruleScope => '규칙 범위';
+
+  @override
+  String get currentProfileRules => '현재 프로필 규칙';
+
+  @override
+  String get globalRules => '전역 규칙';
+
+  @override
+  String get entireProcess => '프로세스 전체';
+
+  @override
+  String get entireProcessNote => '해당 프로세스의 모든 연결에 적용됩니다';
+
+  @override
+  String get ruleAffectsMatchingConnections =>
+      '이 조건에 맞는 모든 연결(앞으로 생길 연결 포함)에 적용됩니다';
+
+  @override
+  String get ruleScopeProfileNote => '이 프로필에만 적용되며 전역 규칙보다 우선합니다';
+
+  @override
+  String get ruleScopeGlobalNote => '모든 프로필(사용자 지정 포함)에 적용됩니다';
+
+  @override
+  String deleteRuleMessage(Object rule) {
+    return '$rule을(를) 삭제할까요?\n\n이 조건에 맞는 모든 연결이 영향을 받고 구독 규칙으로 돌아갑니다.';
+  }
+
+  @override
+  String get sameConditionRuleTitle => '같은 조건의 규칙이 있습니다';
+
+  @override
+  String sameConditionRuleMessage(Object existing, Object target) {
+    return '같은 조건의 규칙이 이미 있습니다:\n$existing\n\n대상을 $target(으)로 바꿀까요?';
+  }
+
+  @override
+  String get overwriteUpdate => '덮어쓰기';
+
+  @override
+  String get rulePrecedenceTitle => '규칙 우선순위 안내';
+
+  @override
+  String get rulePrecedenceContinue => '그대로 저장';
+
+  @override
+  String identicalRuleExists(Object rule) {
+    return '대상 범위에 동일한 규칙이 이미 있습니다: $rule';
+  }
+
+  @override
+  String get noRuleCandidates =>
+      '규칙을 만들 수 없습니다: 이 연결에 호스트, 대상 IP, 프로세스 경로가 없습니다.';
+
+  @override
+  String ruleSaved(Object rule, Object scope) {
+    return '$scope에 저장했습니다: $rule. 기존 연결은 자동으로 다시 일치하지 않습니다.';
+  }
+
+  @override
+  String ruleDeleted(Object rule) {
+    return '$rule을(를) 삭제했습니다. 일치하던 연결은 구독 규칙으로 돌아갑니다.';
+  }
+
+  @override
+  String get applyRuleToActiveTitle => '활성 연결에 적용할까요?';
+
+  @override
+  String get applyRuleToActiveMessage =>
+      '연결이 아직 활성 상태입니다. 이 연결만 닫아 다시 연결하고 새 규칙을 적용할까요?';
+
+  @override
+  String ruleWarningProfileShadowsGlobal(Object rule) {
+    return '같은 조건의 규칙이 현재 프로필 규칙에 이미 있고($rule) 전역 규칙보다 우선하므로 새 규칙은 가려집니다.';
+  }
+
+  @override
+  String ruleWarningGlobalOverriddenByProfile(Object rule) {
+    return '전역 규칙에 같은 조건이지만 다른 대상인 규칙($rule)이 있습니다. 프로필 규칙이 우선합니다.';
+  }
+
+  @override
+  String ruleWarningProcessShadows(Object rule) {
+    return '같은 프로세스의 PROCESS-PATH 규칙($rule)이 먼저 일치하므로 이 도메인/IP 규칙은 가려질 수 있습니다.';
+  }
+
+  @override
+  String get ruleWarningProcessPathScope =>
+      'PROCESS-PATH는 도메인 규칙보다 먼저 프로세스 전체에 적용되어 해당 프로세스가 방문하는 모든 호스트에 영향을 줍니다.';
+
+  @override
+  String get createRuleSetupTitle => '연결에서 규칙 만들기';
 }

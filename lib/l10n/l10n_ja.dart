@@ -4083,4 +4083,117 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get httpConditionTip => '同じフィールドの条件はいずれか一つ、異なるフィールドの条件はすべてに一致します。';
+
+  @override
+  String get createRuleFromConnection => '接続からルールを作成';
+
+  @override
+  String get createOverrideRule => '優先ルールを作成';
+
+  @override
+  String get editMatchedRule => '一致したルールを編集';
+
+  @override
+  String get deleteMatchedRule => '一致したルールを削除';
+
+  @override
+  String get rulePreset => 'ルールのプリセット';
+
+  @override
+  String get ruleType => 'ルールの種類';
+
+  @override
+  String get ruleScope => 'ルールの適用範囲';
+
+  @override
+  String get currentProfileRules => '現在のプロファイルのルール';
+
+  @override
+  String get globalRules => 'グローバルルール';
+
+  @override
+  String get entireProcess => 'プロセス全体';
+
+  @override
+  String get entireProcessNote => 'そのプロセスのすべての接続に適用されます';
+
+  @override
+  String get ruleAffectsMatchingConnections =>
+      'この条件に一致するすべての接続（今後作成される接続を含む）に適用されます';
+
+  @override
+  String get ruleScopeProfileNote => 'このプロファイルのみに適用され、グローバルルールより優先されます';
+
+  @override
+  String get ruleScopeGlobalNote => 'すべてのプロファイル（カスタムを含む）に適用されます';
+
+  @override
+  String deleteRuleMessage(Object rule) {
+    return '$rule を削除しますか？\n\nこの条件に一致するすべての接続が影響を受け、サブスクリプションのルールに戻ります。';
+  }
+
+  @override
+  String get sameConditionRuleTitle => '同じ条件のルールがあります';
+
+  @override
+  String sameConditionRuleMessage(Object existing, Object target) {
+    return '同じ条件のルールが既に存在します:\n$existing\n\nターゲットを $target に更新しますか？';
+  }
+
+  @override
+  String get overwriteUpdate => '上書き';
+
+  @override
+  String get rulePrecedenceTitle => 'ルールの優先順位';
+
+  @override
+  String get rulePrecedenceContinue => 'そのまま保存';
+
+  @override
+  String identicalRuleExists(Object rule) {
+    return '対象の範囲に同一のルールが既にあります: $rule';
+  }
+
+  @override
+  String get noRuleCandidates =>
+      'ルールを作成できません: この接続にはホスト、宛先 IP、プロセスパスのいずれもありません。';
+
+  @override
+  String ruleSaved(Object rule, Object scope) {
+    return '$scope に保存しました: $rule。既存の接続は自動では再一致しません。';
+  }
+
+  @override
+  String ruleDeleted(Object rule) {
+    return '$rule を削除しました。一致していた接続はサブスクリプションのルールに戻ります。';
+  }
+
+  @override
+  String get applyRuleToActiveTitle => 'アクティブな接続に適用しますか？';
+
+  @override
+  String get applyRuleToActiveMessage =>
+      '接続はまだアクティブです。この接続だけを閉じて再接続させ、新しいルールを適用しますか？';
+
+  @override
+  String ruleWarningProfileShadowsGlobal(Object rule) {
+    return '同じ条件のルールが現在のプロファイルのルールに既にあり（$rule）、グローバルルールより優先されるため、新しいルールは反映されません。';
+  }
+
+  @override
+  String ruleWarningGlobalOverriddenByProfile(Object rule) {
+    return 'グローバルルールに同じ条件で別のターゲットのもの（$rule）があります。プロファイルのルールが優先されます。';
+  }
+
+  @override
+  String ruleWarningProcessShadows(Object rule) {
+    return '同じプロセスの PROCESS-PATH ルール（$rule）が先に一致するため、このドメイン/IP ルールは反映されない可能性があります。';
+  }
+
+  @override
+  String get ruleWarningProcessPathScope =>
+      'PROCESS-PATH はプロセス全体に適用され、ドメインルールより優先されます。そのプロセスがアクセスするすべてのホストに影響します。';
+
+  @override
+  String get createRuleSetupTitle => '接続からルールを作成';
 }

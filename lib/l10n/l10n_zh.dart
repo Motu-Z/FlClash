@@ -4036,4 +4036,114 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get httpConditionTip => '同一字段的条件满足其一即可，不同字段的都要满足。';
+
+  @override
+  String get createRuleFromConnection => '从连接创建规则';
+
+  @override
+  String get createOverrideRule => '创建覆盖规则';
+
+  @override
+  String get editMatchedRule => '编辑命中规则';
+
+  @override
+  String get deleteMatchedRule => '删除命中规则';
+
+  @override
+  String get rulePreset => '规则预设';
+
+  @override
+  String get ruleType => '规则类型';
+
+  @override
+  String get ruleScope => '规则作用域';
+
+  @override
+  String get currentProfileRules => '当前配置规则';
+
+  @override
+  String get globalRules => '全局规则';
+
+  @override
+  String get entireProcess => '整个进程';
+
+  @override
+  String get entireProcessNote => '该规则作用于整个进程的所有连接';
+
+  @override
+  String get ruleAffectsMatchingConnections => '作用于满足此条件的所有连接，包括之后建立的连接';
+
+  @override
+  String get ruleScopeProfileNote => '仅对当前配置生效，优先级高于全局规则';
+
+  @override
+  String get ruleScopeGlobalNote => '对所有配置生效（含自定义配置）';
+
+  @override
+  String deleteRuleMessage(Object rule) {
+    return '删除 $rule？\n\n满足此条件的所有连接都会受影响，删除后将回到订阅规则的命中结果。';
+  }
+
+  @override
+  String get sameConditionRuleTitle => '发现同条件规则';
+
+  @override
+  String sameConditionRuleMessage(Object existing, Object target) {
+    return '当前作用域已存在同条件规则：\n$existing\n\n是否将其目标更新为 $target？';
+  }
+
+  @override
+  String get overwriteUpdate => '覆盖更新';
+
+  @override
+  String get rulePrecedenceTitle => '规则优先级提示';
+
+  @override
+  String get rulePrecedenceContinue => '继续保存';
+
+  @override
+  String identicalRuleExists(Object rule) {
+    return '目标作用域中已存在完全相同的规则：$rule';
+  }
+
+  @override
+  String get noRuleCandidates => '当前连接缺少可用的域名、目标 IP 或进程路径，无法生成规则';
+
+  @override
+  String ruleSaved(Object rule, Object scope) {
+    return '已写入$scope：$rule。已建立的旧连接不会自动重匹配新规则。';
+  }
+
+  @override
+  String ruleDeleted(Object rule) {
+    return '已删除 $rule。满足该条件的连接将回到订阅规则的命中结果。';
+  }
+
+  @override
+  String get applyRuleToActiveTitle => '使新规则立即生效？';
+
+  @override
+  String get applyRuleToActiveMessage => '当前连接仍处于活动状态，是否仅关闭此连接以便客户端重建连接并命中新规则？';
+
+  @override
+  String ruleWarningProfileShadowsGlobal(Object rule) {
+    return '当前配置规则中已存在同条件规则（$rule），且优先级高于全局规则，新规则将被遮蔽。';
+  }
+
+  @override
+  String ruleWarningGlobalOverriddenByProfile(Object rule) {
+    return '全局规则中存在同条件但不同目标的规则（$rule），当前配置规则会优先生效并覆盖全局规则。';
+  }
+
+  @override
+  String ruleWarningProcessShadows(Object rule) {
+    return '已存在同进程的 PROCESS-PATH 规则（$rule）且匹配更早，当前域名或 IP 规则可能被遮蔽。';
+  }
+
+  @override
+  String get ruleWarningProcessPathScope =>
+      'PROCESS-PATH 规则作用于整个进程，且优先于订阅域名规则，会影响该进程访问的所有网站。';
+
+  @override
+  String get createRuleSetupTitle => '从连接创建规则';
 }

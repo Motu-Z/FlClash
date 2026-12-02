@@ -97,4 +97,18 @@ void main() {
       subtractCidrs(include, exclude, wholeWhenEmpty: true),
     );
   });
+
+  test('an address is inside the block that covers it', () {
+    expect(cidrContains('10.0.0.0/8', '10.4.3.2'), isTrue);
+    expect(cidrContains('10.0.0.0/8', '11.0.0.1'), isFalse);
+    expect(cidrContains('142.250.190.0/24', '142.250.190.255'), isTrue);
+    expect(cidrContains('2001:db8::/32', '2001:db8::1'), isTrue);
+    expect(
+      cidrContains('10.0.0.0/8', '2001:db8::1'),
+      isFalse,
+      reason: 'a prefix only covers addresses of its own family',
+    );
+    expect(cidrContains('10.0.0.0/8', 'not-an-ip'), isFalse);
+    expect(cidrContains('not-a-cidr', '10.0.0.1'), isFalse);
+  });
 }

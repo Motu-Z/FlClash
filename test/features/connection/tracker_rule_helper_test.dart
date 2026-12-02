@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/features/connection/tracker_rule_helper.dart';
 import 'package:fl_clash/features/connection/tracker_selection.dart';
 import 'package:fl_clash/features/form/form.dart';
@@ -14,6 +15,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/host_scaffold.dart';
 import '../../helpers/test_app.dart';
+
+final _en = lookupAppLocalizations(const Locale('en'));
+final _zh = lookupAppLocalizations(const Locale('zh'));
 
 class _FakeGlobalRules extends GlobalRules {
   _FakeGlobalRules(this.initial);
@@ -307,6 +311,115 @@ void main() {
         expect(matched, isNull);
       },
     );
+
+    test(
+      'finds the local rule a connection falls under when the Core named a subscription rule',
+      () {
+        const localRule = Rule(
+          id: 9001,
+          ruleAction: RuleAction.DOMAIN_SUFFIX,
+          content: 'example.com',
+          ruleTarget: 'DIRECT',
+        );
+        final matched = findMatchedLocalRule(
+          trackerInfo: _buildTracker(
+            host: 'api.example.com',
+            rule: 'RuleSet',
+            rulePayload: 'cn_domains',
+          ),
+          profileRules: const [localRule],
+          globalRules: const [],
+          supportsGlobalRules: true,
+        );
+
+        expect(
+          matched?.rule.id,
+          9001,
+          reason:
+              'the rule governs this connection however the Core matched it',
+        );
+        expect(matched?.scope, ConnectionRuleScope.profile);
+      },
+    );
+
+    test('matches a rule by the address and the process it covers', () {
+      final cidr = findMatchedLocalRule(
+        trackerInfo: _buildTracker(
+          destinationIP: '142.250.190.14',
+          rule: 'Match',
+        ),
+        profileRules: const [
+          Rule(
+            id: 9002,
+            ruleAction: RuleAction.IP_CIDR,
+            content: '142.250.190.0/24',
+          ),
+        ],
+        globalRules: const [],
+        supportsGlobalRules: true,
+      );
+      expect(cidr?.rule.id, 9002);
+
+      final process = findMatchedLocalRule(
+        trackerInfo: _buildTracker(
+          processPath: r'C:\Apps\Edge\msedge.exe',
+          rule: 'Match',
+        ),
+        profileRules: const [
+          Rule(
+            id: 9003,
+            ruleAction: RuleAction.PROCESS_PATH,
+            content: r'c:\apps\edge\msedge.exe',
+          ),
+        ],
+        globalRules: const [],
+        supportsGlobalRules: true,
+      );
+      expect(process?.rule.id, 9003);
+    });
+
+    test('keeps the Core rule key ahead of a wider local condition', () {
+      const exact = Rule(
+        id: 9004,
+        ruleAction: RuleAction.DOMAIN,
+        content: 'api.example.com',
+      );
+      const wider = Rule(
+        id: 9005,
+        ruleAction: RuleAction.DOMAIN_SUFFIX,
+        content: 'example.com',
+      );
+
+      final matched = findMatchedLocalRule(
+        trackerInfo: _buildTracker(
+          host: 'api.example.com',
+          rule: 'Domain',
+          rulePayload: 'api.example.com',
+        ),
+        profileRules: const [wider, exact],
+        globalRules: const [],
+        supportsGlobalRules: true,
+      );
+
+      expect(matched?.rule.id, 9004);
+    });
+
+    test('matches nothing when no local condition covers the connection', () {
+      final matched = findMatchedLocalRule(
+        trackerInfo: _buildTracker(host: 'api.other.com', rule: 'Match'),
+        profileRules: const [
+          Rule(
+            id: 9006,
+            ruleAction: RuleAction.DOMAIN_SUFFIX,
+            content: 'example.com',
+          ),
+        ],
+        globalRules: const [],
+        supportsGlobalRules: true,
+      );
+
+      expect(matched, isNull);
+    });
   });
 
   group('Rule conflict and precedence checks', () {
@@ -335,7 +448,7 @@ void main() {
         globalRules: const [],
         supportsGlobalRules: true,
         metadata: metadata,
-        isZh: false,
+        l: _en,
       );
       expect(duplicate.isExactDuplicate, isTrue);
       expect(duplicate.hasConflict, isTrue);
@@ -352,7 +465,7 @@ void main() {
         globalRules: const [],
         supportsGlobalRules: true,
         metadata: metadata,
-        isZh: false,
+        l: _en,
         editingRuleId: 10,
       );
       expect(editedSelf.hasConflict, isFalse);
@@ -369,7 +482,7 @@ void main() {
         globalRules: const [],
         supportsGlobalRules: true,
         metadata: metadata,
-        isZh: false,
+        l: _en,
       );
       expect(differentTarget.isExactDuplicate, isFalse);
       expect(differentTarget.sameConditionRule?.id, 10);
@@ -404,7 +517,7 @@ void main() {
           globalRules: const [processRule],
           supportsGlobalRules: true,
           metadata: metadata,
-          isZh: true,
+          l: _zh,
         );
 
         expect(report.warnings.length, 2);
@@ -434,7 +547,7 @@ void main() {
           globalRules: const [globalRule],
           supportsGlobalRules: true,
           metadata: metadata,
-          isZh: false,
+          l: _en,
         );
         expect(overrideWarning.warnings.length, 1);
 
@@ -450,7 +563,7 @@ void main() {
           globalRules: const [globalRule],
           supportsGlobalRules: false,
           metadata: metadata,
-          isZh: true,
+          l: _zh,
         );
         expect(processWarning.warnings.length, 1);
       },
@@ -506,11 +619,62 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Edit matched rule'), findsOneWidget);
+        expect(find.text('Delete matched rule'), findsOneWidget);
         expect(find.text('Create rule from connection'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets('deletes the matched local rule from the scope that owns it', (
+      tester,
+    ) async {
+      const profile = Profile(
+        id: 1,
+        type: ProfileType.url,
+        autoUpdateDuration: Duration.zero,
+      );
+      const matchedRule = Rule(
+        id: 902,
+        ruleAction: RuleAction.DOMAIN_SUFFIX,
+        content: 'bing.com',
+        ruleTarget: 'DIRECT',
+        order: 'a0',
+      );
+      final fakeProfileRules = _FakeProfileRules(const [matchedRule]);
+      final tracker = _buildTracker(
+        host: 'www.bing.com',
+        rule: 'DomainSuffix',
+        rulePayload: 'bing.com',
+      );
+
+      await tester.pumpWidget(
+        TestApp(
+          wrapInProviderScope: true,
+          overrides: [
+            currentProfileProvider.overrideWith((ref) => profile),
+            profileRulesProvider(1).overrideWith(() => fakeProfileRules),
+            globalRulesProvider.overrideWith(
+              () => _FakeGlobalRules(const <Rule>[]),
+            ),
+          ],
+          homeBuilder: (child) => HostScaffold(body: child),
+          child: TrackerInfoHeader(trackerInfo: tracker),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(DetailMenuButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete matched rule'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+
+      expect(fakeProfileRules.value, isEmpty);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets(
       'shows warning banner and returns early when metadata has no candidates',
@@ -627,7 +791,7 @@ void main() {
         expect(fakeSetup.debounceCount, 1);
 
         expect(find.text('Apply to Active Connection?'), findsOneWidget);
-        await tester.tap(find.text('Close Connection'));
+        await tester.tap(find.text('Close connection'));
         await tester.pumpAndSettle();
         expect(closedCount, 1);
 

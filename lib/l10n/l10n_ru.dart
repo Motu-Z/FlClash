@@ -4285,4 +4285,120 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get httpConditionTip =>
       'Условия по одному полю объединяются через «или», по разным полям — через «и».';
+
+  @override
+  String get createRuleFromConnection => 'Создать правило из соединения';
+
+  @override
+  String get createOverrideRule => 'Создать правило-переопределение';
+
+  @override
+  String get editMatchedRule => 'Изменить совпавшее правило';
+
+  @override
+  String get deleteMatchedRule => 'Удалить совпавшее правило';
+
+  @override
+  String get rulePreset => 'Шаблон правила';
+
+  @override
+  String get ruleType => 'Тип правила';
+
+  @override
+  String get ruleScope => 'Область правила';
+
+  @override
+  String get currentProfileRules => 'Правила текущего профиля';
+
+  @override
+  String get globalRules => 'Глобальные правила';
+
+  @override
+  String get entireProcess => 'весь процесс';
+
+  @override
+  String get entireProcessNote =>
+      'Действует для всех соединений этого процесса';
+
+  @override
+  String get ruleAffectsMatchingConnections =>
+      'Действует для всех соединений с этим условием, включая созданные позже';
+
+  @override
+  String get ruleScopeProfileNote =>
+      'Действует только для этого профиля и важнее глобальных правил';
+
+  @override
+  String get ruleScopeGlobalNote =>
+      'Действует для всех профилей (включая пользовательские)';
+
+  @override
+  String deleteRuleMessage(Object rule) {
+    return 'Удалить $rule?\n\nЭто затронет все соединения с этим условием, они снова будут обрабатываться правилами подписки.';
+  }
+
+  @override
+  String get sameConditionRuleTitle => 'Условие уже существует';
+
+  @override
+  String sameConditionRuleMessage(Object existing, Object target) {
+    return 'Правило с тем же условием уже есть:\n$existing\n\nЗаменить его назначение на $target?';
+  }
+
+  @override
+  String get overwriteUpdate => 'Заменить';
+
+  @override
+  String get rulePrecedenceTitle => 'Предупреждение о приоритете';
+
+  @override
+  String get rulePrecedenceContinue => 'Всё равно сохранить';
+
+  @override
+  String identicalRuleExists(Object rule) {
+    return 'В целевой области уже есть такое же правило: $rule';
+  }
+
+  @override
+  String get noRuleCandidates =>
+      'Нельзя создать правило: у соединения нет домена, IP назначения и пути процесса.';
+
+  @override
+  String ruleSaved(Object rule, Object scope) {
+    return 'Сохранено в $scope: $rule. Существующие соединения не будут сопоставлены заново.';
+  }
+
+  @override
+  String ruleDeleted(Object rule) {
+    return '$rule удалено. Соединения, которые ему соответствовали, снова обрабатываются правилами подписки.';
+  }
+
+  @override
+  String get applyRuleToActiveTitle => 'Применить к активному соединению?';
+
+  @override
+  String get applyRuleToActiveMessage =>
+      'Соединение ещё активно. Закрыть только это соединение, чтобы клиент переподключился и применил новое правило?';
+
+  @override
+  String ruleWarningProfileShadowsGlobal(Object rule) {
+    return 'Правило с тем же условием уже есть в правилах текущего профиля ($rule) и важнее глобальных, поэтому новое будет перекрыто.';
+  }
+
+  @override
+  String ruleWarningGlobalOverriddenByProfile(Object rule) {
+    return 'В глобальных правилах есть то же условие с другим назначением ($rule); правило профиля будет важнее.';
+  }
+
+  @override
+  String ruleWarningProcessShadows(Object rule) {
+    return 'Правило PROCESS-PATH для того же процесса ($rule) совпадает раньше, поэтому это правило может быть перекрыто.';
+  }
+
+  @override
+  String get ruleWarningProcessPathScope =>
+      'PROCESS-PATH действует для всего процесса раньше правил доменов и влияет на все узлы, которые он посещает.';
+
+  @override
+  String get createRuleSetupTitle => 'Создать правило из соединения';
 }

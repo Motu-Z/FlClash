@@ -52,7 +52,6 @@ List<PopupMenuItem> trackerDetailMenuItems(
   TrackerInfo trackerInfo,
 ) {
   final appLocalizations = context.appLocalizations;
-  final isZh = Localizations.localeOf(context).languageCode == 'zh';
   final metadata = trackerInfo.metadata;
   final destination = trackerEndpointText(
     metadata.destinationIP,
@@ -67,7 +66,15 @@ List<PopupMenuItem> trackerDetailMenuItems(
   final profileRules = profile == null
       ? const <Rule>[]
       : ref.read(profileRulesProvider(profile.id)).value ?? const <Rule>[];
-  final globalRules = ref.read(globalRulesProvider).value ?? const <Rule>[];
+  final disabledGlobalRuleIds = profile == null
+      ? const <int>{}
+      : (ref.read(profileDisabledRuleIdsProvider(profile.id)).value ??
+                const <int>[])
+            .toSet();
+  final globalRules = [
+    for (final rule in ref.read(globalRulesProvider).value ?? const <Rule>[])
+      if (!disabledGlobalRuleIds.contains(rule.id)) rule,
+  ];
   final matchedLocal = findMatchedLocalRule(
     trackerInfo: trackerInfo,
     profileRules: profileRules,
@@ -77,8 +84,8 @@ List<PopupMenuItem> trackerDetailMenuItems(
   final close = TrackerMenuScope.of(context)?.close;
   final onClose = close == null ? null : () => close(trackerInfo);
   final createLabel = matchedLocal == null && trackerInfo.rule.isNotEmpty
-      ? (isZh ? '创建覆盖规则' : 'Create override rule')
-      : (isZh ? '从连接创建规则' : 'Create rule from connection');
+      ? appLocalizations.createOverrideRule
+      : appLocalizations.createRuleFromConnection;
 
   return [
     if (metadata.host.isNotEmpty)
@@ -89,10 +96,10 @@ List<PopupMenuItem> trackerDetailMenuItems(
       appLocalizations.copySummary,
       trackerSummaryText(appLocalizations, trackerInfo),
     ),
-    if (matchedLocal != null)
+    if (matchedLocal != null) ...[
       PopupMenuItem(
         glyph: AppGlyphs.edit,
-        label: isZh ? '编辑命中规则' : 'Edit matched rule',
+        label: appLocalizations.editMatchedRule,
         section: const PopupMenuSection(),
         onPressed: () => unawaited(
           openConnectionRuleFlow(
@@ -104,6 +111,13 @@ List<PopupMenuItem> trackerDetailMenuItems(
           ),
         ),
       ),
+      PopupMenuItem(
+        glyph: AppGlyphs.delete,
+        label: appLocalizations.deleteMatchedRule,
+        onPressed: () =>
+            unawaited(deleteConnectionRule(context, ref, matchedLocal)),
+      ),
+    ],
     PopupMenuItem(
       glyph: AppGlyphs.addCircle,
       label: createLabel,

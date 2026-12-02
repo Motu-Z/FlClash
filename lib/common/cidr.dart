@@ -46,6 +46,29 @@ Future<List<String>> subtractCidrsTask(
 
 final _decimal = RegExp(r'^(0|[1-9][0-9]{0,2})$');
 
+/// Whether [address] falls inside [cidr]. An entry that does not parse, or an
+/// address of the other family, is not a match.
+bool cidrContains(String cidr, String address) {
+  final block = _parse(cidr.trim());
+  final value = _addressValue(address.trim());
+  if (block == null || value == null || value.bits != block.bits) {
+    return false;
+  }
+  return value.value >= block.range.start && value.value <= block.range.end;
+}
+
+({int bits, BigInt value})? _addressValue(String address) {
+  final parsed = InternetAddress.tryParse(address);
+  if (parsed == null) {
+    return null;
+  }
+  var value = BigInt.zero;
+  for (final byte in parsed.rawAddress) {
+    value = (value << 8) | BigInt.from(byte);
+  }
+  return (bits: parsed.rawAddress.length * 8, value: value);
+}
+
 /// As strict as Go's netip.ParsePrefix, since the core fails a whole config or
 /// update on one CIDR that parser refuses.
 bool isCidr(String value) {

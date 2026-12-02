@@ -4338,4 +4338,120 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get httpConditionTip =>
       'Les conditions d’un même champ en demandent une seule, celles de champs différents toutes.';
+
+  @override
+  String get createRuleFromConnection => 'Créer une règle depuis la connexion';
+
+  @override
+  String get createOverrideRule => 'Créer une règle prioritaire';
+
+  @override
+  String get editMatchedRule => 'Modifier la règle appliquée';
+
+  @override
+  String get deleteMatchedRule => 'Supprimer la règle appliquée';
+
+  @override
+  String get rulePreset => 'Préréglage de règle';
+
+  @override
+  String get ruleType => 'Type de règle';
+
+  @override
+  String get ruleScope => 'Portée de la règle';
+
+  @override
+  String get currentProfileRules => 'Règles du profil actuel';
+
+  @override
+  String get globalRules => 'Règles globales';
+
+  @override
+  String get entireProcess => 'tout le processus';
+
+  @override
+  String get entireProcessNote =>
+      'S\'applique à toutes les connexions de ce processus';
+
+  @override
+  String get ruleAffectsMatchingConnections =>
+      'S\'applique à toutes les connexions correspondant à cette condition, y compris les suivantes';
+
+  @override
+  String get ruleScopeProfileNote =>
+      'S\'applique à ce profil uniquement ; prioritaire sur les règles globales';
+
+  @override
+  String get ruleScopeGlobalNote =>
+      'S\'applique à tous les profils (personnalisés compris)';
+
+  @override
+  String deleteRuleMessage(Object rule) {
+    return 'Supprimer $rule ?\n\nToutes les connexions correspondant à cette condition sont concernées et reviendront aux règles de l\'abonnement.';
+  }
+
+  @override
+  String get sameConditionRuleTitle => 'Condition identique existante';
+
+  @override
+  String sameConditionRuleMessage(Object existing, Object target) {
+    return 'Une règle ayant la même condition existe déjà :\n$existing\n\nRemplacer sa cible par $target ?';
+  }
+
+  @override
+  String get overwriteUpdate => 'Remplacer';
+
+  @override
+  String get rulePrecedenceTitle => 'Avertissement de priorité';
+
+  @override
+  String get rulePrecedenceContinue => 'Enregistrer quand même';
+
+  @override
+  String identicalRuleExists(Object rule) {
+    return 'Une règle identique existe déjà dans la portée cible : $rule';
+  }
+
+  @override
+  String get noRuleCandidates =>
+      'Impossible de créer la règle : la connexion n\'a ni domaine, ni IP de destination, ni chemin de processus.';
+
+  @override
+  String ruleSaved(Object rule, Object scope) {
+    return 'Enregistrée dans $scope : $rule. Les connexions existantes ne correspondront pas automatiquement.';
+  }
+
+  @override
+  String ruleDeleted(Object rule) {
+    return 'Supprimé : $rule. Les connexions concernées reviennent aux règles de l\'abonnement.';
+  }
+
+  @override
+  String get applyRuleToActiveTitle => 'Appliquer à la connexion active ?';
+
+  @override
+  String get applyRuleToActiveMessage =>
+      'La connexion est toujours active. Fermer uniquement cette connexion pour que le client se reconnecte et applique la nouvelle règle ?';
+
+  @override
+  String ruleWarningProfileShadowsGlobal(Object rule) {
+    return 'Une règle de même condition existe déjà dans les règles du profil actuel ($rule) et prime sur les règles globales : la nouvelle sera masquée.';
+  }
+
+  @override
+  String ruleWarningGlobalOverriddenByProfile(Object rule) {
+    return 'Les règles globales contiennent la même condition avec une autre cible ($rule) ; la règle du profil sera prioritaire.';
+  }
+
+  @override
+  String ruleWarningProcessShadows(Object rule) {
+    return 'Une règle PROCESS-PATH existe déjà pour ce processus ($rule) et correspond plus tôt : cette règle peut être masquée.';
+  }
+
+  @override
+  String get ruleWarningProcessPathScope =>
+      'PROCESS-PATH s\'applique à tout le processus avant les règles de domaine et concerne tous les hôtes visités.';
+
+  @override
+  String get createRuleSetupTitle => 'Créer une règle depuis la connexion';
 }

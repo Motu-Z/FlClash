@@ -7529,6 +7529,192 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Conditions on one field match any of them, on different fields all.'**
   String get httpConditionTip;
+
+  /// No description provided for @createRuleFromConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'Create rule from connection'**
+  String get createRuleFromConnection;
+
+  /// No description provided for @createOverrideRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Create override rule'**
+  String get createOverrideRule;
+
+  /// No description provided for @editMatchedRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit matched rule'**
+  String get editMatchedRule;
+
+  /// No description provided for @deleteMatchedRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete matched rule'**
+  String get deleteMatchedRule;
+
+  /// No description provided for @rulePreset.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule Preset'**
+  String get rulePreset;
+
+  /// No description provided for @ruleType.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule Type'**
+  String get ruleType;
+
+  /// No description provided for @ruleScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule Scope'**
+  String get ruleScope;
+
+  /// No description provided for @currentProfileRules.
+  ///
+  /// In en, this message translates to:
+  /// **'Current profile rules'**
+  String get currentProfileRules;
+
+  /// No description provided for @globalRules.
+  ///
+  /// In en, this message translates to:
+  /// **'Global rules'**
+  String get globalRules;
+
+  /// No description provided for @entireProcess.
+  ///
+  /// In en, this message translates to:
+  /// **'entire process'**
+  String get entireProcess;
+
+  /// No description provided for @entireProcessNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Affects every connection of that process'**
+  String get entireProcessNote;
+
+  /// No description provided for @ruleAffectsMatchingConnections.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to every connection matching this condition, including the ones made later'**
+  String get ruleAffectsMatchingConnections;
+
+  /// No description provided for @ruleScopeProfileNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to this profile only; takes precedence over global rules'**
+  String get ruleScopeProfileNote;
+
+  /// No description provided for @ruleScopeGlobalNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to all profiles (custom ones included)'**
+  String get ruleScopeGlobalNote;
+
+  /// No description provided for @deleteRuleMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {rule}?\n\nEvery connection matching this condition is affected, and returns to the subscription rules once the rule is gone.'**
+  String deleteRuleMessage(Object rule);
+
+  /// No description provided for @sameConditionRuleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Matching Condition Exists'**
+  String get sameConditionRuleTitle;
+
+  /// No description provided for @sameConditionRuleMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'A rule with the same condition already exists:\n{existing}\n\nUpdate its target to {target}?'**
+  String sameConditionRuleMessage(Object existing, Object target);
+
+  /// No description provided for @overwriteUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Overwrite'**
+  String get overwriteUpdate;
+
+  /// No description provided for @rulePrecedenceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule Precedence Warning'**
+  String get rulePrecedenceTitle;
+
+  /// No description provided for @rulePrecedenceContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Save Anyway'**
+  String get rulePrecedenceContinue;
+
+  /// No description provided for @identicalRuleExists.
+  ///
+  /// In en, this message translates to:
+  /// **'Identical rule already exists in the target scope: {rule}'**
+  String identicalRuleExists(Object rule);
+
+  /// No description provided for @noRuleCandidates.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot build a rule: the connection lacks a host, a destination IP, and a process path.'**
+  String get noRuleCandidates;
+
+  /// No description provided for @ruleSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to {scope}: {rule}. Existing connections will not re-match automatically.'**
+  String ruleSaved(Object rule, Object scope);
+
+  /// No description provided for @ruleDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {rule}. Connections that matched it return to the subscription rules.'**
+  String ruleDeleted(Object rule);
+
+  /// No description provided for @applyRuleToActiveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply to Active Connection?'**
+  String get applyRuleToActiveTitle;
+
+  /// No description provided for @applyRuleToActiveMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection is still active. Close only this connection so the client reconnects and matches the new rule?'**
+  String get applyRuleToActiveMessage;
+
+  /// No description provided for @ruleWarningProfileShadowsGlobal.
+  ///
+  /// In en, this message translates to:
+  /// **'A rule with the same condition already exists in the current profile rules ({rule}) and takes precedence over global rules, so the new rule is shadowed.'**
+  String ruleWarningProfileShadowsGlobal(Object rule);
+
+  /// No description provided for @ruleWarningGlobalOverriddenByProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Global rules hold the same condition with a different target ({rule}); the profile rule takes precedence.'**
+  String ruleWarningGlobalOverriddenByProfile(Object rule);
+
+  /// No description provided for @ruleWarningProcessShadows.
+  ///
+  /// In en, this message translates to:
+  /// **'A PROCESS-PATH rule for the same process already exists ({rule}) and matches earlier, so this host or IP rule may be shadowed.'**
+  String ruleWarningProcessShadows(Object rule);
+
+  /// No description provided for @ruleWarningProcessPathScope.
+  ///
+  /// In en, this message translates to:
+  /// **'PROCESS-PATH applies to the entire process ahead of domain rules and affects every host it visits.'**
+  String get ruleWarningProcessPathScope;
+
+  /// No description provided for @createRuleSetupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Create Rule from Connection'**
+  String get createRuleSetupTitle;
 }
 
 class _AppLocalizationsDelegate

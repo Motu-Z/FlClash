@@ -4335,4 +4335,120 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get httpConditionTip =>
       'Las condiciones de un mismo campo se cumplen con una de ellas; las de campos distintos, todas.';
+
+  @override
+  String get createRuleFromConnection => 'Crear regla desde la conexión';
+
+  @override
+  String get createOverrideRule => 'Crear regla de prioridad';
+
+  @override
+  String get editMatchedRule => 'Editar la regla aplicada';
+
+  @override
+  String get deleteMatchedRule => 'Eliminar la regla aplicada';
+
+  @override
+  String get rulePreset => 'Preajuste de regla';
+
+  @override
+  String get ruleType => 'Tipo de regla';
+
+  @override
+  String get ruleScope => 'Ámbito de la regla';
+
+  @override
+  String get currentProfileRules => 'Reglas del perfil actual';
+
+  @override
+  String get globalRules => 'Reglas globales';
+
+  @override
+  String get entireProcess => 'todo el proceso';
+
+  @override
+  String get entireProcessNote =>
+      'Afecta a todas las conexiones de ese proceso';
+
+  @override
+  String get ruleAffectsMatchingConnections =>
+      'Se aplica a todas las conexiones que cumplen esta condición, incluidas las futuras';
+
+  @override
+  String get ruleScopeProfileNote =>
+      'Solo se aplica a este perfil; tiene prioridad sobre las reglas globales';
+
+  @override
+  String get ruleScopeGlobalNote =>
+      'Se aplica a todos los perfiles (incluidos los personalizados)';
+
+  @override
+  String deleteRuleMessage(Object rule) {
+    return '¿Eliminar $rule?\n\nAfecta a todas las conexiones que cumplen esta condición y volverán a las reglas de la suscripción.';
+  }
+
+  @override
+  String get sameConditionRuleTitle => 'Ya existe una condición igual';
+
+  @override
+  String sameConditionRuleMessage(Object existing, Object target) {
+    return 'Ya existe una regla con la misma condición:\n$existing\n\n¿Actualizar su destino a $target?';
+  }
+
+  @override
+  String get overwriteUpdate => 'Sobrescribir';
+
+  @override
+  String get rulePrecedenceTitle => 'Aviso de prioridad de reglas';
+
+  @override
+  String get rulePrecedenceContinue => 'Guardar igualmente';
+
+  @override
+  String identicalRuleExists(Object rule) {
+    return 'Ya existe una regla idéntica en el ámbito de destino: $rule';
+  }
+
+  @override
+  String get noRuleCandidates =>
+      'No se puede crear la regla: la conexión no tiene dominio, IP de destino ni ruta de proceso.';
+
+  @override
+  String ruleSaved(Object rule, Object scope) {
+    return 'Guardada en $scope: $rule. Las conexiones existentes no volverán a coincidir automáticamente.';
+  }
+
+  @override
+  String ruleDeleted(Object rule) {
+    return 'Se eliminó $rule. Las conexiones que la cumplían vuelven a las reglas de la suscripción.';
+  }
+
+  @override
+  String get applyRuleToActiveTitle => '¿Aplicar a la conexión activa?';
+
+  @override
+  String get applyRuleToActiveMessage =>
+      'La conexión sigue activa. ¿Cerrar solo esta conexión para que el cliente vuelva a conectar y aplique la nueva regla?';
+
+  @override
+  String ruleWarningProfileShadowsGlobal(Object rule) {
+    return 'Ya existe una regla con la misma condición en las reglas del perfil actual ($rule) y tiene prioridad sobre las globales, por lo que la nueva quedará oculta.';
+  }
+
+  @override
+  String ruleWarningGlobalOverriddenByProfile(Object rule) {
+    return 'Las reglas globales contienen la misma condición con otro destino ($rule); la regla del perfil tendrá prioridad.';
+  }
+
+  @override
+  String ruleWarningProcessShadows(Object rule) {
+    return 'Ya existe una regla PROCESS-PATH para el mismo proceso ($rule) y coincide antes, por lo que esta regla puede quedar oculta.';
+  }
+
+  @override
+  String get ruleWarningProcessPathScope =>
+      'PROCESS-PATH afecta a todo el proceso antes que las reglas de dominio y a todos los hosts que visita.';
+
+  @override
+  String get createRuleSetupTitle => 'Crear regla desde la conexión';
 }
