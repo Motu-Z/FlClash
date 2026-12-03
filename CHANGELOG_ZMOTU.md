@@ -8,6 +8,7 @@ This changelog tracks changes specific to the `Motu-Z/FlClash` Windows desktop f
 - **connections**: A local rule is a condition, so a connection now finds the rule it falls under by its own host, address or process when the Core reports a subscription rule. The connection menu carries edit and delete, and the detail view reads the rule back in a "Local rule" block with the scope, the target and a switch for global rules.
 - **connections**: A rule's creation sheet says what the chosen condition covers, and saving reopens the active connection instead of asking whether to, so the rule can be seen working.
 - **connections**: A rule can be written for this run only. It lives in memory, outranks the profile's stored rules, and disappears when the app restarts, so a one-off correction leaves nothing behind.
+- **profiles**: An exit's target sheet carries a row of the profile's own proxy groups above the node list, so a subscription with thousands of nodes is narrowed by group instead of scrolled. The row stays put while the list scrolls, follows a group of groups down to real nodes, and appears only when at least two groups narrow anything.
 - **windows**: The app calls itself plain `FlClash` in the task manager description, the file properties and the data directory; an existing `FlClash ZMotu` data directory is adopted on the next start, keeping profiles and settings.
 - **ui**: The environment ribbon appears only on a debug build run from source. A package declares its channel in `env.json` and in its name, and a fork release is packaged as stable.
 
