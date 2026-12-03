@@ -4328,4 +4328,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String tunDeviceNameUpdated(String name) {
     return 'アダプター名を「$name」に更新しました。すぐに反映されない場合は TUN を切り替えるか FlClash を再起動してください';
   }
+
+  @override
+  String allProxies(int count) {
+    return 'すべてのノード ($count)';
+  }
 }

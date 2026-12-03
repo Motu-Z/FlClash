@@ -1300,5 +1300,6 @@
   "tunDeviceNameEmpty": "어댑터 이름은 비워 둘 수 없습니다",
   "tunDeviceNameTooLong": "어댑터 이름은 {max}자 이하여야 합니다",
   "tunDeviceNameInvalidChars": "\\ / : * ? \" < > | 또는 제어 문자를 포함할 수 없습니다",
-  "tunDeviceNameUpdated": "어댑터 이름이 \"{name}\"(으)로 업데이트되었습니다. 즉시 반영되지 않으면 TUN을 다시 켜거나 FlClash를 재시작하세요"
+  "tunDeviceNameUpdated": "어댑터 이름이 \"{name}\"(으)로 업데이트되었습니다. 즉시 반영되지 않으면 TUN을 다시 켜거나 FlClash를 재시작하세요",
+  "allProxies": "모든 노드 ({count})"
 }

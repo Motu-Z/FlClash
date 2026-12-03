@@ -285,79 +285,7 @@ class ExitsSection extends ConsumerWidget {
   ) async {
     final res = await showNestedSheet<String>(
       context,
-      builder: (context) => Consumer(
-        builder: (_, ref, _) {
-          final appLocalizations = context.appLocalizations;
-          final scripted =
-              ref.watch(profileProvider(profileId).select(_runsScript))
-              ? ref.watch(scriptOutboundsProvider(profileId))
-              : const AsyncData<ClashConfig?>(null);
-          if (scripted case AsyncError(:final error)) {
-            return Scaffold(
-              title: exit,
-              body: NullStatus(
-                label: appLocalizations.scriptFailed,
-                description: '$error',
-                illustration: NullStatusIllustration.error,
-                action: TonalButton(
-                  size: TonalButtonSize.bar,
-                  label: appLocalizations.exitDefault,
-                  onPressed: () => Navigator.of(context).pop(''),
-                ),
-              ),
-            );
-          }
-          final clashConfig = _watchOutbounds(ref, profileId);
-          final fallback = _watchFallback(ref, profileId);
-          final groups = clashConfig?.proxyGroups ?? const [];
-          final proxies = clashConfig?.proxies ?? const [];
-          final groupTypes = {
-            for (final item in groups) item.name: item.type.name,
-          };
-          final proxyTypes = {for (final item in proxies) item.name: item.type};
-          final defaultTarget =
-              groupTypes.containsKey(exit) || proxyTypes.containsKey(exit)
-              ? exit
-              : fallback;
-          return SelectionSheet<String>(
-            title: exit,
-            sections: [
-              SelectionSection(
-                items: const [''],
-                subtitleBuilder: (_, _) => defaultTarget,
-              ),
-              SelectionSection(
-                label: appLocalizations.basicStrategy,
-                items: [
-                  for (final name in RuleTarget.ruleTargetNames)
-                    if (!groupTypes.containsKey(name)) name,
-                ],
-              ),
-              SelectionSection(
-                label: appLocalizations.ruleTarget,
-                items: groupTypes.keys.toList(),
-                subtitleBuilder: (_, name) => groupTypes[name] ?? '',
-              ),
-              SelectionSection(
-                label: appLocalizations.proxies,
-                items: proxyTypes.keys.toList(),
-                subtitleBuilder: (_, name) => proxyTypes[name] ?? '',
-              ),
-            ],
-            labelBuilder: (item) =>
-                item.isEmpty ? appLocalizations.exitDefault : item,
-            selectedOf: (ref) => ref.watch(
-              profileProvider(
-                profileId,
-              ).select((state) => state?.exitTargets[exit] ?? ''),
-            ),
-            onSelected: (item) => Navigator.of(context).pop(item),
-            loadingStatus: scripted is AsyncLoading
-                ? const NullStatus(illustration: NullStatusIllustration.proxies)
-                : null,
-          );
-        },
-      ),
+      builder: (_) => _ExitTargetSheet(profileId: profileId, exit: exit),
     );
     if (res == null) {
       return;
@@ -442,6 +370,226 @@ class ExitsSection extends ConsumerWidget {
             modules: modules[exit],
           ),
       ],
+    );
+  }
+}
+
+/// One exit's target, picked from the profile's own outbounds. A subscription
+/// can carry thousands of nodes, so the groups it already declares narrow the
+/// node list instead of leaving one flat run to scroll.
+class _ExitTargetSheet extends ConsumerStatefulWidget {
+  final int profileId;
+  final String exit;
+
+  const _ExitTargetSheet({required this.profileId, required this.exit});
+
+  @override
+  ConsumerState<_ExitTargetSheet> createState() => _ExitTargetSheetState();
+}
+
+class _ExitTargetSheetState extends ConsumerState<_ExitTargetSheet> {
+  String? _group;
+
+  @override
+  Widget build(BuildContext context) {
+    final appLocalizations = context.appLocalizations;
+    final exit = widget.exit;
+    final scripted =
+        ref.watch(profileProvider(widget.profileId).select(_runsScript))
+        ? ref.watch(scriptOutboundsProvider(widget.profileId))
+        : const AsyncData<ClashConfig?>(null);
+    if (scripted case AsyncError(:final error)) {
+      return Scaffold(
+        title: exit,
+        body: NullStatus(
+          label: appLocalizations.scriptFailed,
+          description: '$error',
+          illustration: NullStatusIllustration.error,
+          action: TonalButton(
+            size: TonalButtonSize.bar,
+            label: appLocalizations.exitDefault,
+            onPressed: () => Navigator.of(context).pop(''),
+          ),
+        ),
+      );
+    }
+    final clashConfig = _watchOutbounds(ref, widget.profileId);
+    final fallback = _watchFallback(ref, widget.profileId);
+    final groups = clashConfig?.proxyGroups ?? const <ProxyGroup>[];
+    final proxyTypes = {
+      for (final proxy in clashConfig?.proxies ?? const <Proxy>[])
+        proxy.name: proxy.type,
+    };
+    final groupTypes = {
+      for (final group in groups) group.name: group.type.name,
+    };
+    final nodesOfGroup = _nodesOfGroups(groups, proxyTypes.keys.toSet());
+    final group = nodesOfGroup.containsKey(_group) ? _group : null;
+    final defaultTarget =
+        groupTypes.containsKey(exit) || proxyTypes.containsKey(exit)
+        ? exit
+        : fallback;
+    return SelectionSheet<String>(
+      title: exit,
+      header: nodesOfGroup.length < 2
+          ? null
+          : _GroupFilterBar(
+              total: proxyTypes.length,
+              nodesOfGroup: nodesOfGroup,
+              selected: group,
+              onSelected: (name) => setState(() => _group = name),
+            ),
+      sections: [
+        SelectionSection(
+          items: const [''],
+          subtitleBuilder: (_, _) => defaultTarget,
+        ),
+        SelectionSection(
+          label: appLocalizations.basicStrategy,
+          items: [
+            for (final name in RuleTarget.ruleTargetNames)
+              if (!groupTypes.containsKey(name)) name,
+          ],
+        ),
+        SelectionSection(
+          label: appLocalizations.ruleTarget,
+          items: groupTypes.keys.toList(),
+          subtitleBuilder: (_, name) => groupTypes[name] ?? '',
+        ),
+        SelectionSection(
+          label: appLocalizations.proxies,
+          items: group == null
+              ? proxyTypes.keys.toList()
+              : nodesOfGroup[group]!,
+          subtitleBuilder: (_, name) => proxyTypes[name] ?? '',
+        ),
+      ],
+      labelBuilder: (item) =>
+          item.isEmpty ? appLocalizations.exitDefault : item,
+      selectedOf: (ref) => ref.watch(
+        profileProvider(
+          widget.profileId,
+        ).select((state) => state?.exitTargets[exit] ?? ''),
+      ),
+      onSelected: (item) => Navigator.of(context).pop(item),
+      loadingStatus: scripted is AsyncLoading
+          ? const NullStatus(illustration: NullStatusIllustration.proxies)
+          : null,
+    );
+  }
+}
+
+/// The nodes a group ends up with, following the groups it names so a group of
+/// groups still narrows the list to real nodes. A group left with none — one
+/// that only takes in providers — is not offered as a filter.
+Map<String, List<String>> _nodesOfGroups(
+  List<ProxyGroup> groups,
+  Set<String> proxyNames,
+) {
+  final byName = {for (final group in groups) group.name: group};
+
+  List<String> resolve(String name, Set<String> seen) {
+    final group = byName[name];
+    if (group == null || !seen.add(name)) {
+      return const [];
+    }
+    final nodes = <String>[];
+    for (final member in group.proxies ?? const <String>[]) {
+      if (proxyNames.contains(member)) {
+        nodes.add(member);
+      } else {
+        nodes.addAll(resolve(member, seen));
+      }
+    }
+    return nodes;
+  }
+
+  final nodesOfGroup = <String, List<String>>{};
+  for (final group in groups) {
+    final nodes = resolve(group.name, <String>{});
+    if (nodes.isNotEmpty) {
+      nodesOfGroup[group.name] = nodes.toSet().toList();
+    }
+  }
+  return nodesOfGroup;
+}
+
+class _GroupFilterBar extends StatelessWidget {
+  final int total;
+  final Map<String, List<String>> nodesOfGroup;
+  final String? selected;
+  final ValueChanged<String?> onSelected;
+
+  const _GroupFilterBar({
+    required this.total,
+    required this.nodesOfGroup,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: Row(
+        spacing: 8,
+        children: [
+          _GroupChip(
+            label: context.appLocalizations.allProxies(total),
+            selected: selected == null,
+            onPressed: () => onSelected(null),
+          ),
+          for (final MapEntry(key: name, value: nodes) in nodesOfGroup.entries)
+            _GroupChip(
+              label: '$name (${nodes.length})',
+              selected: selected == name,
+              onPressed: () => onSelected(name),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GroupChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onPressed;
+
+  const _GroupChip({
+    required this.label,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    return GestureDetector(
+      onTap: onPressed,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: selected
+              ? colorScheme.primary.opacity15
+              : colorScheme.surfaceContainerHighest,
+          shape: AppShape.full,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Text(
+            label,
+            maxLines: 1,
+            style: AppTextStyle.caption1
+                .of(context, emphasized: selected)
+                .copyWith(
+                  color: selected
+                      ? colorScheme.primary
+                      : colorScheme.onSurfaceVariant,
+                ),
+          ),
+        ),
+      ),
     );
   }
 }

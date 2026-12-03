@@ -4276,4 +4276,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String tunDeviceNameUpdated(String name) {
     return '虚拟网卡名称已更新为 \"$name\"；如适配器名称未立即变化，请重新开关 TUN 或重启 FlClash';
   }
+
+  @override
+  String allProxies(int count) {
+    return '全部节点 ($count)';
+  }
 }

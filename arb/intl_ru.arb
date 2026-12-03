@@ -1300,5 +1300,6 @@
   "tunDeviceNameEmpty": "Имя адаптера не может быть пустым",
   "tunDeviceNameTooLong": "Имя адаптера должно быть не длиннее {max} символов",
   "tunDeviceNameInvalidChars": "Нельзя использовать \\ / : * ? \" < > | и управляющие символы",
-  "tunDeviceNameUpdated": "Имя адаптера изменено на «{name}». Если Windows сохранил старое имя, переключите TUN или перезапустите FlClash"
+  "tunDeviceNameUpdated": "Имя адаптера изменено на «{name}». Если Windows сохранил старое имя, переключите TUN или перезапустите FlClash",
+  "allProxies": "Все прокси ({count})"
 }

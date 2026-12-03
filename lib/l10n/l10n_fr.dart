@@ -4592,4 +4592,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String tunDeviceNameUpdated(String name) {
     return 'Nom de l’adaptateur mis à jour vers « $name ». Si Windows conserve l’ancien nom, basculez TUN ou redémarrez FlClash';
   }
+
+  @override
+  String allProxies(int count) {
+    return 'Tous les proxys ($count)';
+  }
 }

@@ -940,6 +940,152 @@ void main() {
       expect(tester.takeException(), null);
     });
 
+    testWidgets('narrows the nodes to a group picked above the list', (
+      tester,
+    ) async {
+      final l10n = currentAppLocalizations;
+      await pumpExits(
+        tester,
+        profile: Profile.normal(),
+        own: [exitRule(1, 'Media')],
+        config: const ClashConfig(
+          proxies: [
+            Proxy(name: 'HK 01', type: 'ss'),
+            Proxy(name: 'HK 02', type: 'ss'),
+            Proxy(name: 'JP 01', type: 'vmess'),
+          ],
+          proxyGroups: [
+            ProxyGroup(
+              id: 1,
+              name: 'HK',
+              type: GroupType.Selector,
+              proxies: ['HK 01', 'HK 02'],
+            ),
+            ProxyGroup(
+              id: 2,
+              name: 'JP',
+              type: GroupType.Selector,
+              proxies: ['JP 01'],
+            ),
+            ProxyGroup(
+              id: 3,
+              name: 'Auto',
+              type: GroupType.URLTest,
+              use: ['remote'],
+            ),
+          ],
+        ),
+      );
+
+      await tester.tap(exitRow('Media'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.allProxies(3)), findsOneWidget);
+      expect(find.text('HK (2)'), findsOneWidget);
+      expect(find.text('JP (1)'), findsOneWidget);
+      expect(find.text('Auto (0)'), findsNothing);
+      expect(find.text('HK 01'), findsOneWidget);
+
+      await tester.tap(find.text('HK (2)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('HK 01'), findsOneWidget);
+      expect(find.text('HK 02'), findsOneWidget);
+
+      await tester.tap(find.text('JP (1)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('JP 01'), findsOneWidget);
+      expect(find.text('HK 01'), findsNothing);
+
+      await tester.tap(find.text(l10n.allProxies(3)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('HK 01'), findsOneWidget);
+      expect(tester.takeException(), null);
+    });
+
+    testWidgets('follows a group of groups when narrowing the nodes', (
+      tester,
+    ) async {
+      await pumpExits(
+        tester,
+        profile: Profile.normal(),
+        own: [exitRule(1, 'Media')],
+        config: const ClashConfig(
+          proxies: [
+            Proxy(name: 'HK 01', type: 'ss'),
+            Proxy(name: 'JP 01', type: 'vmess'),
+          ],
+          proxyGroups: [
+            ProxyGroup(
+              id: 1,
+              name: 'Asia',
+              type: GroupType.Selector,
+              proxies: ['HK', 'JP'],
+            ),
+            ProxyGroup(
+              id: 2,
+              name: 'HK',
+              type: GroupType.Selector,
+              proxies: ['HK 01'],
+            ),
+            ProxyGroup(
+              id: 3,
+              name: 'JP',
+              type: GroupType.Selector,
+              proxies: ['JP 01'],
+            ),
+          ],
+        ),
+      );
+
+      await tester.tap(exitRow('Media'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Asia (2)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('HK 01'), findsOneWidget);
+      expect(find.text('JP 01'), findsOneWidget);
+
+      await tester.tap(find.text('HK (1)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('HK 01'), findsOneWidget);
+      expect(find.text('JP 01'), findsNothing);
+      expect(tester.takeException(), null);
+    });
+
+    testWidgets('leaves the bar off when no group narrows anything', (
+      tester,
+    ) async {
+      final l10n = currentAppLocalizations;
+      await pumpExits(
+        tester,
+        profile: Profile.normal(),
+        own: [exitRule(1, 'Media')],
+        config: const ClashConfig(
+          proxies: [Proxy(name: 'HK 01', type: 'ss')],
+          proxyGroups: [
+            ProxyGroup(
+              id: 1,
+              name: 'HK',
+              type: GroupType.Selector,
+              proxies: ['HK 01'],
+            ),
+          ],
+        ),
+      );
+
+      await tester.tap(exitRow('Media'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.allProxies(1)), findsNothing);
+      expect(find.text('HK 01'), findsOneWidget);
+      expect(tester.takeException(), null);
+    });
+
     testWidgets('a script that fails leaves only default', (tester) async {
       final container = await pumpExits(
         tester,

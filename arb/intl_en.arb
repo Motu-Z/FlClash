@@ -1534,5 +1534,7 @@
   "@tunDeviceNameTooLong": {"placeholders": {"max": {"type": "int"}}},
   "tunDeviceNameInvalidChars": "Cannot contain \\ / : * ? \" < > | or control characters",
   "tunDeviceNameUpdated": "Adapter name updated to \"{name}\". Toggle TUN or restart FlClash if Windows keeps the old name.",
-  "@tunDeviceNameUpdated": {"placeholders": {"name": {"type": "String"}}}
+  "@tunDeviceNameUpdated": {"placeholders": {"name": {"type": "String"}}},
+  "allProxies": "All proxies ({count})",
+  "@allProxies": {"placeholders": {"count": {"type": "int"}}}
 }

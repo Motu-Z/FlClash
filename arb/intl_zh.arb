@@ -1300,5 +1300,6 @@
   "tunDeviceNameEmpty": "虚拟网卡名称不能为空",
   "tunDeviceNameTooLong": "虚拟网卡名称不能超过 {max} 个字符",
   "tunDeviceNameInvalidChars": "不能包含 \\ / : * ? \" < > | 或控制字符",
-  "tunDeviceNameUpdated": "虚拟网卡名称已更新为 \"{name}\"；如适配器名称未立即变化，请重新开关 TUN 或重启 FlClash"
+  "tunDeviceNameUpdated": "虚拟网卡名称已更新为 \"{name}\"；如适配器名称未立即变化，请重新开关 TUN 或重启 FlClash",
+  "allProxies": "全部节点 ({count})"
 }

@@ -4536,4 +4536,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String tunDeviceNameUpdated(String name) {
     return 'Имя адаптера изменено на «$name». Если Windows сохранил старое имя, переключите TUN или перезапустите FlClash';
   }
+
+  @override
+  String allProxies(int count) {
+    return 'Все прокси ($count)';
+  }
 }

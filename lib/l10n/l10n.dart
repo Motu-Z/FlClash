@@ -7919,6 +7919,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Adapter name updated to \"{name}\". Toggle TUN or restart FlClash if Windows keeps the old name.'**
   String tunDeviceNameUpdated(String name);
+
+  /// No description provided for @allProxies.
+  ///
+  /// In en, this message translates to:
+  /// **'All proxies ({count})'**
+  String allProxies(int count);
 }
 
 class _AppLocalizationsDelegate

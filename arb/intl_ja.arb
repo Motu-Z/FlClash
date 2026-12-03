@@ -1300,5 +1300,6 @@
   "tunDeviceNameEmpty": "アダプター名は空にできません",
   "tunDeviceNameTooLong": "アダプター名は {max} 文字以内にしてください",
   "tunDeviceNameInvalidChars": "\\ / : * ? \" < > | や制御文字は使用できません",
-  "tunDeviceNameUpdated": "アダプター名を「{name}」に更新しました。すぐに反映されない場合は TUN を切り替えるか FlClash を再起動してください"
+  "tunDeviceNameUpdated": "アダプター名を「{name}」に更新しました。すぐに反映されない場合は TUN を切り替えるか FlClash を再起動してください",
+  "allProxies": "すべてのノード ({count})"
 }

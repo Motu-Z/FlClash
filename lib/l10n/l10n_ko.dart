@@ -4407,4 +4407,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String tunDeviceNameUpdated(String name) {
     return '어댑터 이름이 \"$name\"(으)로 업데이트되었습니다. 즉시 반영되지 않으면 TUN을 다시 켜거나 FlClash를 재시작하세요';
   }
+
+  @override
+  String allProxies(int count) {
+    return '모든 노드 ($count)';
+  }
 }

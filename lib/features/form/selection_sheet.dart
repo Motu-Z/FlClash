@@ -26,6 +26,10 @@ class SelectionSheet<T> extends ConsumerStatefulWidget {
   final String? emptyLabel;
   final NullStatus? loadingStatus;
 
+  /// Stays above the list instead of scrolling with it, so a filter it holds
+  /// is still reachable a thousand rows down.
+  final Widget? header;
+
   /// A picked item collapses out instead of the sheet closing, which it does
   /// once the last item is picked.
   final bool removeOnSelect;
@@ -40,6 +44,7 @@ class SelectionSheet<T> extends ConsumerStatefulWidget {
     required this.onSelected,
     this.emptyLabel,
     this.loadingStatus,
+    this.header,
     this.removeOnSelect = false,
   });
 
@@ -302,72 +307,80 @@ class _SelectionSheetState<T> extends ConsumerState<SelectionSheet<T>>
     final searchable =
         _query.isNotEmpty ||
         _countOf(widget.sections) >= sheetSearchMinItemCount;
+    final list = Builder(
+      builder: (context) => NullStatusSwitcher(
+        isLoading: loadingStatus != null,
+        isEmpty: count == 0 && (widget.emptyLabel != null || _query.isNotEmpty),
+        isSearching: _query.isNotEmpty,
+        loadingStatus: loadingStatus,
+        nullStatus: NullStatus(
+          label: widget.emptyLabel ?? '',
+          illustration: NullStatusIllustration.data,
+        ),
+        child: NotificationListener<ScrollMetricsNotification>(
+          onNotification: (_) {
+            _revealPending();
+            return false;
+          },
+          child: CustomScrollView(
+            controller: _controller,
+            slivers: [
+              SliverToBoxAdapter(
+                child: SizedBox(height: context.sectionsTopPadding),
+              ),
+              for (final (sectionIndex, section) in sections.indexed) ...[
+                SliverPadding(
+                  padding: context.listInsets.page(),
+                  sliver: SliverToBoxAdapter(child: _buildHeader(section)),
+                ),
+                SliverPadding(
+                  padding: context.listInsets.page(),
+                  sliver: SliverPrismList(
+                    listController: sectionIndex == location?.section
+                        ? _revealController
+                        : null,
+                    itemCount: section.items.length,
+                    findChildIndexCallback: widget.removeOnSelect
+                        ? (key) => _indexOf(section, key)
+                        : null,
+                    itemBuilder: (context, index) {
+                      final item = section.items[index];
+                      return _buildItem(
+                        context,
+                        section,
+                        item,
+                        index,
+                        isSelected: item == selected,
+                        isRevealTarget:
+                            sectionIndex == location?.section &&
+                            index == location?.index,
+                      );
+                    },
+                  ),
+                ),
+              ],
+              SliverToBoxAdapter(
+                child: SizedBox(height: 20 + context.bottomInset),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
     return Scaffold(
       title: widget.title,
       searchState: searchable
           ? AppBarSearchState(onSearch: _handleSearch)
           : null,
-      body: Builder(
-        builder: (context) => NullStatusSwitcher(
-          isLoading: loadingStatus != null,
-          isEmpty:
-              count == 0 && (widget.emptyLabel != null || _query.isNotEmpty),
-          isSearching: _query.isNotEmpty,
-          loadingStatus: loadingStatus,
-          nullStatus: NullStatus(
-            label: widget.emptyLabel ?? '',
-            illustration: NullStatusIllustration.data,
-          ),
-          child: NotificationListener<ScrollMetricsNotification>(
-            onNotification: (_) {
-              _revealPending();
-              return false;
-            },
-            child: CustomScrollView(
-              controller: _controller,
-              slivers: [
-                SliverToBoxAdapter(
-                  child: SizedBox(height: context.sectionsTopPadding),
-                ),
-                for (final (sectionIndex, section) in sections.indexed) ...[
-                  SliverPadding(
-                    padding: context.listInsets.page(),
-                    sliver: SliverToBoxAdapter(child: _buildHeader(section)),
-                  ),
-                  SliverPadding(
-                    padding: context.listInsets.page(),
-                    sliver: SliverPrismList(
-                      listController: sectionIndex == location?.section
-                          ? _revealController
-                          : null,
-                      itemCount: section.items.length,
-                      findChildIndexCallback: widget.removeOnSelect
-                          ? (key) => _indexOf(section, key)
-                          : null,
-                      itemBuilder: (context, index) {
-                        final item = section.items[index];
-                        return _buildItem(
-                          context,
-                          section,
-                          item,
-                          index,
-                          isSelected: item == selected,
-                          isRevealTarget:
-                              sectionIndex == location?.section &&
-                              index == location?.index,
-                        );
-                      },
-                    ),
-                  ),
-                ],
-                SliverToBoxAdapter(
-                  child: SizedBox(height: 20 + context.bottomInset),
-                ),
-              ],
-            ),
-          ),
+      body: switch (widget.header) {
+        final header? => Column(
+          children: [
+            header,
+            Expanded(child: list),
+          ],
         ),
-      ),
+        null => list,
+      },
     );
   }
 }

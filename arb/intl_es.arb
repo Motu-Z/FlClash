@@ -1300,5 +1300,6 @@
   "tunDeviceNameEmpty": "El nombre del adaptador no puede estar vacío",
   "tunDeviceNameTooLong": "El nombre del adaptador debe tener como máximo {max} caracteres",
   "tunDeviceNameInvalidChars": "No puede contener \\ / : * ? \" < > | ni caracteres de control",
-  "tunDeviceNameUpdated": "Nombre del adaptador actualizado a «{name}». Si Windows mantiene el anterior, alterna TUN o reinicia FlClash"
+  "tunDeviceNameUpdated": "Nombre del adaptador actualizado a «{name}». Si Windows mantiene el anterior, alterna TUN o reinicia FlClash",
+  "allProxies": "Todos los proxies ({count})"
 }
