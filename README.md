@@ -9,7 +9,7 @@ A Windows-focused desktop fork of [chen08209/FlClash](https://github.com/chen082
 - **App Proxy page (Windows)**: under Tools → App Proxy. Lists running processes with PID, name, icon and full EXE path, merges processes that share a path, keeps same-named processes on different paths apart, lets you browse for an EXE that is not running and remember it, and warns when a remembered path no longer exists. Each app gets a `PROCESS-PATH` rule with a target of Default, a proxy group, DIRECT or BLOCK.
 - **Live app list**: the page scans once on open, then every 5 seconds while it is visible. The timer stops when the page is hidden or the app is suspended and resumes with an immediate scan. Scans never overlap; a failed scan keeps the last good list and leaves the search text and filter untouched.
 - **Custom TUN device name (Windows)**: a new field under Network → TUN that feeds Mihomo's `tun.device`. Names are validated for Windows adapter limits before they are saved.
-- **Simplified About page**: displays the version as `0.9.5 · M.4` without extra edition badges or contributor cards, and links directly to `Motu-Z/FlClash` and the upstream Core source.
+- **Simplified About page**: displays the version as `0.9.5 · M.5` without extra edition badges or contributor cards, and links directly to `Motu-Z/FlClash` and the upstream Core source.
 
 ## Core lifecycle and stop path (Windows desktop)
 
@@ -33,7 +33,7 @@ Stopping the Core used to send a kill and treat the request itself as success. I
 The numeric version always mirrors the upstream release it is based on. This fork appends its own revision suffix:
 
 ```
-v0.9.5-M.4
+v0.9.5-M.5
 │      │ └── zmotuRevision in lib/common/constant.dart
 │      └──── fork marker (legacy vX.Y.Z-ZMotu.N tags remain supported)
 └─────────── upstream version

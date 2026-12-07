@@ -2,6 +2,11 @@
 
 This changelog tracks changes specific to the `Motu-Z/FlClash` Windows desktop fork. For upstream release history from `chen08209/FlClash`, see [CHANGELOG.md](CHANGELOG.md).
 
+## v0.9.5-M.5
+
+### Features
+- **rules**: A rule can target a proxy group. The target picker used to offer only the core's own targets, so an override rule could allow or reject but not route: it now lists the profile's proxy groups in their own section, ahead of the custom exits, from the connection flow and both rule pages.
+
 ## v0.9.5-M.4
 
 ### Features
