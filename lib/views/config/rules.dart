@@ -33,9 +33,10 @@ class _AddedRulesViewState extends ConsumerState<AddedRulesView> {
 
   Future<void> _handleAddOrUpdate([Rule? rule]) async {
     final exits = customExitsOf(ref.read(globalRulesProvider).value ?? []);
+    final groups = ref.read(groupsProvider).map((group) => group.name).toList();
     final res = await showFormSheet<Rule>(
       context: context,
-      builder: (_) => RuleForm(rule: rule, exits: exits),
+      builder: (_) => RuleForm(rule: rule, exits: exits, groups: groups),
     );
     if (res == null || !mounted) {
       return;

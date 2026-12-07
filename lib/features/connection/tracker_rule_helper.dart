@@ -426,9 +426,10 @@ Future<void> openConnectionRuleFlow(
     if (initialRule.customExit) initialRule,
   ]);
 
+  final groups = ref.read(groupsProvider).map((group) => group.name).toList();
   final edited = await showFormSheet<Rule>(
     context: context,
-    builder: (_) => RuleForm(rule: initialRule, exits: exits),
+    builder: (_) => RuleForm(rule: initialRule, exits: exits, groups: groups),
   );
   if (edited == null || !context.mounted) {
     return;

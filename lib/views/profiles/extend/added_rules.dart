@@ -27,9 +27,10 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
       ...?ref.read(profileRulesProvider(_profileId)).value,
       ...?ref.read(globalRulesProvider).value,
     ]);
+    final groups = ref.read(groupsProvider).map((group) => group.name).toList();
     final res = await showFormSheet<Rule>(
       context: context,
-      builder: (_) => RuleForm(rule: rule, exits: exits),
+      builder: (_) => RuleForm(rule: rule, exits: exits, groups: groups),
     );
     if (res == null) {
       return;

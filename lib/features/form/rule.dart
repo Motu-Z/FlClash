@@ -267,7 +267,16 @@ class RuleForm extends StatefulWidget {
   /// The custom exits other added rules already go to.
   final Iterable<String> exits;
 
-  const RuleForm({super.key, this.rule, this.exits = const []});
+  /// The proxy groups the profile can route to, offered as plain targets so a
+  /// rule can send traffic to one instead of only allowing or rejecting it.
+  final Iterable<String> groups;
+
+  const RuleForm({
+    super.key,
+    this.rule,
+    this.exits = const [],
+    this.groups = const [],
+  });
 
   @override
   State<RuleForm> createState() => _RuleFormState();
@@ -395,6 +404,10 @@ class _RuleFormState extends State<RuleForm> {
     final basic = [
       for (final name in RuleTarget.ruleTargetNames) (name: name, exit: false),
     ];
+    final groups = [
+      for (final name in widget.groups)
+        if (!RuleTarget.ruleTargets.contains(name)) (name: name, exit: false),
+    ];
     final exits = [
       for (final name in {
         ...widget.exits,
@@ -402,7 +415,11 @@ class _RuleFormState extends State<RuleForm> {
       })
         (name: name, exit: true),
     ];
-    final targets = [...basic, ...exits, _newExit];
+    final seen = <String>{};
+    final targets = [
+      for (final target in [...basic, ...groups, ...exits, _newExit])
+        if (seen.add(target.name)) target,
+    ];
     return FormPage(
       title: widget.rule != null
           ? appLocalizations.editRule
@@ -445,7 +462,11 @@ class _RuleFormState extends State<RuleForm> {
               options: [if (!targets.contains(_target)) _target, ...targets],
               value: _target,
               textBuilder: _targetLabel,
-              sectionStarts: {?exits.firstOrNull, _newExit},
+              sectionStarts: {
+                ?groups.firstOrNull,
+                ?exits.firstOrNull,
+                _newExit,
+              },
               onChanged: _handleTarget,
             ),
             if (_target == _newExit)

@@ -63,6 +63,50 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('a rule can target a proxy group', (tester) async {
+    Rule? result;
+    await tester.pumpWidget(
+      TestApp(
+        wrapInProviderScope: true,
+        overrides: [
+          viewSizeProvider.overrideWithBuild((_, _) => const Size(1200, 800)),
+        ],
+        child: Builder(
+          builder: (context) {
+            return FilledButton(
+              onPressed: () async {
+                result = await showFormSheet<Rule>(
+                  context: context,
+                  builder: (_) => const RuleForm(groups: ['Proxy', 'Auto']),
+                );
+              },
+              child: const Text('open'),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final l10n = currentAppLocalizations;
+
+    await tester.tap(find.text(l10n.splitStrategy));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Auto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Auto'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'example.com');
+    await tester.tap(find.widgetWithText(TextButton, l10n.save));
+    await tester.pumpAndSettle();
+
+    expect(result, isNotNull);
+    expect(result!.ruleTarget, 'Auto');
+    expect(result!.customExit, isFalse);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('every built-in target is a valid rule target', (tester) async {
     for (final target in RuleTarget.baseTargetNames) {
       await tester.pumpWidget(
