@@ -107,6 +107,9 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
             isEditing: selected.isNotEmpty,
             isSelected: selected.contains(rule.id),
             rule: rule,
+            knownTargets: {
+              for (final group in ref.read(groupsProvider)) group.name,
+            },
             onSelected: () {
               _handleSelected(rule.id);
             },

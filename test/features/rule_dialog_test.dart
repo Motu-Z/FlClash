@@ -129,6 +129,30 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('a known target is a valid rule target', (tester) async {
+    await tester.pumpWidget(
+      TestApp(
+        child: Surface(
+          child: RuleItem(
+            isSelected: false,
+            rule: const Rule(
+              ruleAction: RuleAction.DOMAIN,
+              content: 'example.com',
+              ruleTarget: 'Auto',
+            ),
+            knownTargets: const {'Auto'},
+            onSelected: () {},
+            onEdit: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(IconButton), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('a rule without content centers its action', (tester) async {
     await tester.pumpWidget(
       TestApp(

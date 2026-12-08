@@ -35,6 +35,10 @@ class RuleItem extends StatelessWidget {
   final void Function(Rule rule)? onEdit;
   final String? Function(Rule rule)? invalidMessageOf;
 
+  /// Targets this list resolves besides the core's own, such as the profile's
+  /// proxy groups, which the core accepts as a rule target like any other.
+  final Set<String> knownTargets;
+
   const RuleItem({
     super.key,
     this.isSelected = false,
@@ -42,6 +46,7 @@ class RuleItem extends StatelessWidget {
     this.onSelected,
     this.onEdit,
     this.invalidMessageOf,
+    this.knownTargets = const <String>{},
     this.isEditing = false,
   });
 
@@ -66,6 +71,13 @@ class RuleItem extends StatelessWidget {
       };
       if (color != null) {
         return (invalid: false, color: color, message: null);
+      }
+      if (knownTargets.contains(rule.ruleTarget)) {
+        return (
+          invalid: false,
+          color: context.colorScheme.tertiary,
+          message: null,
+        );
       }
     }
     final invalid = invalidMessageOf == null || message != null;
