@@ -1,6 +1,8 @@
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 
+export 'host.dart' show hostWidgets;
+
 class TestScripts extends Scripts {
   final List<Script> initial;
 
@@ -44,4 +46,29 @@ class TestMitmModules extends MitmModules {
 
   @override
   Stream<List<MitmModule>> build() => Stream.value(initial);
+}
+
+class TestProfileRules extends ProfileRules {
+  final List<Rule> initial;
+  final saved = <Rule>[];
+
+  TestProfileRules([this.initial = const []]);
+
+  @override
+  Stream<List<Rule>> build(int profileId) => Stream.value(initial);
+
+  @override
+  void order(int oldIndex, int newIndex) {}
+
+  @override
+  void put(Rule rule) => saved.add(rule);
+}
+
+class TestProfileDisabledRuleIds extends ProfileDisabledRuleIds {
+  final List<int> initial;
+
+  TestProfileDisabledRuleIds([this.initial = const []]);
+
+  @override
+  Stream<List<int>> build(int profileId) => Stream.value(initial);
 }

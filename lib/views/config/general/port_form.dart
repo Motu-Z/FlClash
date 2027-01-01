@@ -65,14 +65,16 @@ class _PortFormState extends ConsumerState<_PortForm> {
         controller: _socksPortController,
         label: (appLocalizations) => appLocalizations.socksPort,
       ),
-      _PortField(
-        controller: _redirPortController,
-        label: (appLocalizations) => appLocalizations.redirPort,
-      ),
-      _PortField(
-        controller: _tProxyPortController,
-        label: (appLocalizations) => appLocalizations.tproxyPort,
-      ),
+      if (transparentPorts.redir)
+        _PortField(
+          controller: _redirPortController,
+          label: (appLocalizations) => appLocalizations.redirPort,
+        ),
+      if (transparentPorts.tproxy)
+        _PortField(
+          controller: _tProxyPortController,
+          label: (appLocalizations) => appLocalizations.tproxyPort,
+        ),
     ];
   }
 
@@ -89,11 +91,11 @@ class _PortFormState extends ConsumerState<_PortForm> {
         .read(patchClashConfigProvider.notifier)
         .update(
           (state) => state.copyWith(
-            mixedPort: 7890,
-            port: 0,
-            socksPort: 0,
-            redirPort: 0,
-            tproxyPort: 0,
+            mixedPort: defaultClashConfig.mixedPort,
+            port: defaultClashConfig.port,
+            socksPort: defaultClashConfig.socksPort,
+            redirPort: defaultClashConfig.redirPort,
+            tproxyPort: defaultClashConfig.tproxyPort,
           ),
         );
     if (mounted) {

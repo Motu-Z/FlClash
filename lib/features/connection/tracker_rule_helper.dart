@@ -471,7 +471,7 @@ Future<void> openConnectionRuleFlow(
     if (confirmOverwrite != true || !context.mounted) {
       return;
     }
-    ruleToSave = edited.copyWith(id: existing.id, order: existing.order);
+    ruleToSave = edited.copyWith(id: existing.id);
   }
 
   if (report.warnings.isNotEmpty) {
@@ -489,17 +489,17 @@ Future<void> openConnectionRuleFlow(
     ref
         .read(sessionRulesProvider.notifier)
         .put(SessionRule(profileId: profile?.id, rule: ruleToSave));
-    if (ref.exists(setupActionProvider)) {
+    if (ref.read(setupActionProvider.exists)) {
       ref
           .read(setupActionProvider.notifier)
-          .applyProfileDebounce(silence: true);
+          .applyProfileLater();
     }
   } else if (targetScope == ConnectionRuleScope.profile && profile != null) {
     ref.read(profileRulesProvider(profile.id).notifier).put(ruleToSave);
-    if (profile.type == ProfileType.custom && ref.exists(setupActionProvider)) {
+    if (profile.type == ProfileType.custom && ref.read(setupActionProvider.exists)) {
       ref
           .read(setupActionProvider.notifier)
-          .applyProfileDebounce(silence: true);
+          .applyProfileLater();
     }
   } else {
     ref.read(globalRulesProvider.notifier).put(ruleToSave);
@@ -678,18 +678,18 @@ Future<void> deleteConnectionRule(
   final profile = ref.read(currentProfileProvider);
   if (matchedLocalRule.scope == ConnectionRuleScope.session) {
     ref.read(sessionRulesProvider.notifier).del(rule.id);
-    if (ref.exists(setupActionProvider)) {
+    if (ref.read(setupActionProvider.exists)) {
       ref
           .read(setupActionProvider.notifier)
-          .applyProfileDebounce(silence: true);
+          .applyProfileLater();
     }
   } else if (matchedLocalRule.scope == ConnectionRuleScope.profile &&
       profile != null) {
     ref.read(profileRulesProvider(profile.id).notifier).delAll([rule.id]);
-    if (profile.type == ProfileType.custom && ref.exists(setupActionProvider)) {
+    if (profile.type == ProfileType.custom && ref.read(setupActionProvider.exists)) {
       ref
           .read(setupActionProvider.notifier)
-          .applyProfileDebounce(silence: true);
+          .applyProfileLater();
     }
   } else {
     ref.read(globalRulesProvider.notifier).delAll([rule.id]);

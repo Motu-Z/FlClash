@@ -1,7 +1,3 @@
-import 'dart:io' show InternetAddress, InternetAddressType;
-
-import 'package:fl_clash/common/cidr.dart';
-
 enum MitmNetworkKey {
   nameserver('nameserver'),
   defaultNameserver('default-nameserver'),
@@ -29,39 +25,7 @@ class MitmListEdit {
   final List<String> after;
 
   List<String> get values => [...before, ...after];
-
-  List<String> applyTo(List<String> current) =>
-      {...before, if (!replace) ...current, ...after}.toList();
-
-  MitmListEdit then(MitmListEdit next) => next.replace
-      ? next
-      : MitmListEdit(
-          replace: replace,
-          before: [...next.before, ...before],
-          after: [...after, ...next.after],
-        );
-
-  @override
-  bool operator ==(Object other) =>
-      other is MitmListEdit &&
-      other.replace == replace &&
-      _sameList(other.before, before) &&
-      _sameList(other.after, after);
-
-  @override
-  int get hashCode =>
-      Object.hash(replace, Object.hashAll(before), Object.hashAll(after));
 }
-
-bool _sameList(List<String> a, List<String> b) =>
-    a.length == b.length &&
-    Iterable.generate(a.length).every((index) => a[index] == b[index]);
-
-bool _sameMap(Map<String, List<String>> a, Map<String, List<String>> b) =>
-    a.length == b.length &&
-    a.entries.every(
-      (entry) => b[entry.key] != null && _sameList(entry.value, b[entry.key]!),
-    );
 
 List<String> _listOf(Object? value) => switch (value) {
   final List list => [for (final item in list) '$item'],
@@ -92,6 +56,31 @@ class MitmNetwork {
   final List<String> routeAddress;
   final MitmListEdit? routeExcludeAddress;
   final MitmListEdit? bypassDomain;
+
+  /// The Core's `MitmModuleNetwork`.
+  factory MitmNetwork.fromCoreJson(Map<String, Object?> json) {
+    MitmListEdit? edit(Object? value) => value is Map
+        ? MitmListEdit(
+            replace: value['replace'] == true,
+            before: _listOf(value['before']),
+            after: _listOf(value['after']),
+          )
+        : null;
+    Map<String, List<String>> entries(Object? value) => {
+      for (final entry in value is List ? value : const [])
+        if (entry is Map) '${entry['domain']}': _listOf(entry['values']),
+    };
+    return MitmNetwork(
+      nameserver: edit(json['nameserver']),
+      defaultNameserver: edit(json['defaultNameserver']),
+      fakeIpFilter: edit(json['fakeIpFilter']),
+      nameserverPolicy: entries(json['nameserverPolicy']),
+      hosts: entries(json['hosts']),
+      routeAddress: _listOf(json['routeAddress']),
+      routeExcludeAddress: edit(json['routeExcludeAddress']),
+      bypassDomain: edit(json['bypassDomain']),
+    );
+  }
 
   bool get isEmpty => changes.isEmpty;
 
@@ -127,91 +116,6 @@ class MitmNetwork {
     ])
       if (editOf(key) case final edit?) MitmNetworkChange(key, edit: edit),
   ];
-
-  static MitmNetwork merge(Iterable<MitmNetwork> modules) {
-    MitmListEdit? fold(MitmListEdit? Function(MitmNetwork module) of) =>
-        modules.fold<MitmListEdit?>(
-          null,
-          (merged, module) => switch (of(module)) {
-            final next? => merged?.then(next) ?? next,
-            null => merged,
-          },
-        );
-    return MitmNetwork(
-      nameserver: fold((module) => module.nameserver),
-      defaultNameserver: fold((module) => module.defaultNameserver),
-      fakeIpFilter: fold((module) => module.fakeIpFilter),
-      nameserverPolicy: {
-        for (final module in modules) ...module.nameserverPolicy,
-      },
-      hosts: {for (final module in modules) ...module.hosts},
-      routeAddress: {
-        for (final module in modules) ...module.routeAddress,
-      }.toList(),
-      routeExcludeAddress: fold((module) => module.routeExcludeAddress),
-      bypassDomain: fold((module) => module.bypassDomain),
-    );
-  }
-
-  void applyToDns(Map<String, dynamic> dns) {
-    for (final key in const [
-      MitmNetworkKey.nameserver,
-      MitmNetworkKey.defaultNameserver,
-      MitmNetworkKey.fakeIpFilter,
-    ]) {
-      if (editOf(key) case final edit?) {
-        dns[key.path] = edit.applyTo(_listOf(dns[key.path]));
-      }
-    }
-    if (nameserverPolicy.isNotEmpty) {
-      dns[MitmNetworkKey.nameserverPolicy.path] = {
-        if (dns[MitmNetworkKey.nameserverPolicy.path] case final Map policy)
-          ...policy.cast<String, dynamic>(),
-        ...nameserverPolicy,
-      };
-    }
-  }
-
-  /// Included routes only widen a list that names any: an empty one already
-  /// routes everything, and Surge adds them beside the default route.
-  void applyToTun(Map tun) {
-    final included = _listOf(tun[MitmNetworkKey.routeAddress.path]);
-    if (routeAddress.isNotEmpty && included.isNotEmpty) {
-      tun[MitmNetworkKey.routeAddress.path] = {
-        ...included,
-        ...routeAddress,
-      }.toList();
-    }
-    if (routeExcludeAddress case final edit?) {
-      tun[MitmNetworkKey.routeExcludeAddress.path] = edit.applyTo(
-        _listOf(tun[MitmNetworkKey.routeExcludeAddress.path]),
-      );
-    }
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is MitmNetwork &&
-      other.nameserver == nameserver &&
-      other.defaultNameserver == defaultNameserver &&
-      other.fakeIpFilter == fakeIpFilter &&
-      _sameMap(other.nameserverPolicy, nameserverPolicy) &&
-      _sameMap(other.hosts, hosts) &&
-      _sameList(other.routeAddress, routeAddress) &&
-      other.routeExcludeAddress == routeExcludeAddress &&
-      other.bypassDomain == bypassDomain;
-
-  @override
-  int get hashCode => Object.hash(
-    nameserver,
-    defaultNameserver,
-    fakeIpFilter,
-    Object.hashAll(nameserverPolicy.keys),
-    Object.hashAll(hosts.keys),
-    Object.hashAll(routeAddress),
-    routeExcludeAddress,
-    bypassDomain,
-  );
 }
 
 class MitmNetworkChange {
@@ -239,44 +143,4 @@ class MitmNetworkChange {
     MitmNetworkKey.hosts => later.hosts.containsKey(entry),
     _ => later.editOf(key)?.replace ?? false,
   };
-}
-
-final _ipWithPort = RegExp(r'^\[?([0-9a-fA-F:.]+)\]?(?::\d{1,5})?$');
-final _dnsScheme = RegExp(
-  r'^(?:udp|tcp|tls|https|http|quic|system|dhcp|rcode)://\S+$',
-);
-
-String? mitmDnsServer(String server) {
-  final value = server.trim();
-  if (value == 'system' || value == 'syslib') {
-    return 'system://';
-  }
-  if (value.startsWith('h3://')) {
-    final url = 'https://${value.substring('h3://'.length)}';
-    return url.contains('#') ? '$url&h3=true' : '$url#h3=true';
-  }
-  if (_dnsScheme.hasMatch(value)) {
-    return value;
-  }
-  final address = _ipWithPort.firstMatch(value)?.group(1);
-  return address != null && InternetAddress.tryParse(address) != null
-      ? value
-      : null;
-}
-
-bool isMitmPlainDnsServer(String server) =>
-    server == 'system://' || _ipWithPort.hasMatch(server);
-
-/// A route Surge, Loon or Stash writes as an address alone reads as a host.
-String? mitmRoute(String route) {
-  final value = route.trim();
-  if (isCidr(value)) {
-    return value;
-  }
-  final address = InternetAddress.tryParse(value);
-  if (address == null) {
-    return null;
-  }
-  final bits = address.type == InternetAddressType.IPv4 ? 32 : 128;
-  return '$value/$bits';
 }

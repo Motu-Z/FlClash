@@ -3,6 +3,8 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/editor/editor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/concord_config.dart';
+
 CodeForgeCompletion? _complete(
   String document, {
   Language language = Language.yaml,
@@ -53,19 +55,41 @@ rule-providers:
 
 void main() {
   group('Clash YAML', () {
+    test('completes every rule type the core reads, with its options', () {
+      for (final type in concordSupportedKeys('rule-types')) {
+        expect(_labels(_complete('rules:\n  - $type|')), contains(type));
+        if (const {'MATCH', 'AND', 'OR', 'NOT', 'SUB-RULE'}.contains(type)) {
+          continue;
+        }
+        expect(
+          _labels(_complete('rules:\n  - $type,a,DIR|')),
+          contains('DIRECT'),
+          reason: type,
+        );
+        expect(
+          _labels(_complete('rules:\n  - $type,a,DIRECT,no-|')),
+          RuleAction.of(type)!.hasParams ? ['no-resolve'] : isEmpty,
+          reason: type,
+        );
+      }
+    });
+
     test('completes top-level keys and inserts the separator', () {
       final completion = _complete('mode: rule\nmix|');
       expect(_labels(completion).first, 'mixed-port');
       expect(_inserted(completion, 'mixed-port'), 'mixed-port: ');
     });
 
-    test('omits disabled controllers and keeps listener completion', () {
-      final controllers = _labels(_complete('external-controller-|'));
-      expect(controllers, isNot(contains('external-controller-tls')));
-      expect(controllers, isNot(contains('external-controller-unix')));
-      expect(controllers, isNot(contains('external-controller-pipe')));
-      expect(_labels(_complete('listen|')), contains('listeners'));
-    });
+    test(
+      'omits disabled controllers and offers the listeners Concord serves',
+      () {
+        final controllers = _labels(_complete('external-controller-|'));
+        expect(controllers, isNot(contains('external-controller-tls')));
+        expect(controllers, isNot(contains('external-controller-unix')));
+        expect(controllers, isNot(contains('external-controller-pipe')));
+        expect(_labels(_complete('listen|')), contains('listeners'));
+      },
+    );
 
     test('keeps dashes in the prefix and opens a sequence', () {
       final completion = _complete('proxy-g|');
@@ -105,12 +129,160 @@ void main() {
       expect(_labels(_complete(direct)), isNot(contains('server')));
     });
 
-    test('offers the fields of the listener type', () {
-      List<String> fields(String type) => _labels(
-        _complete('listeners:\n  - name: a\n    type: $type\n    ws|'),
+    test('completes the dns and rematch outbounds and ShadowTLS', () {
+      expect(
+        _labels(_complete('proxies:\n  - name: a\n    type: rem|')),
+        contains('rematch'),
       );
-      expect(fields('vmess'), contains('ws-path'));
-      expect(fields('shadowsocks'), isNot(contains('ws-path')));
+      expect(
+        _labels(_complete('proxies:\n  - name: a\n    type: dn|')),
+        contains('dns'),
+      );
+      const rematch = 'proxies:\n  - name: a\n    type: rematch\n    target|';
+      expect(
+        _labels(_complete(rematch)),
+        containsAll(['target-rematch-name', 'target-sub-rule']),
+      );
+      const trojan = 'proxies:\n  - name: a\n    type: trojan\n    shadow|';
+      expect(_labels(_complete(trojan)), contains('shadow-tls-opts'));
+      expect(
+        _labels(_complete('rules:\n  - REMATCH|')),
+        contains('REMATCH-NAME'),
+      );
+    });
+
+    test('completes every ShadowTLS option Concord reads', () {
+      const opts =
+          'proxies:\n  - name: a\n    type: trojan\n    shadow-tls-opts:\n';
+      for (final key in [
+        'host',
+        'password',
+        'version',
+        'fingerprint',
+        'skip-cert-verify',
+        'alpn',
+        'certificate',
+        'private-key',
+        'name-cert-verify',
+      ]) {
+        final typed = key.substring(0, 3);
+        expect(_labels(_complete('$opts      $typed|')), contains(key));
+      }
+    });
+
+    test('completes Snell v6, JLS, gost-plugin and gost-relay', () {
+      const proxy = 'proxies:\n  - name: a\n';
+      expect(
+        _labels(_complete('$proxy    type: gost-r|')),
+        contains('gost-relay'),
+      );
+      expect(
+        _labels(_complete('$proxy    type: gost-relay\n    forw|')),
+        contains('forward'),
+      );
+      expect(
+        _labels(_complete('$proxy    type: snell\n    userk|')),
+        contains('userkey'),
+      );
+      const obfs = '$proxy    type: snell\n    obfs-opts:\n      mode: j|';
+      expect(_labels(_complete(obfs)), contains('jls'));
+      expect(
+        _labels(_complete('$proxy    type: trojan\n    jls|')),
+        contains('jls-opts'),
+      );
+      const ss = '$proxy    type: ss\n';
+      expect(_labels(_complete('$ss    plugin: g|')), contains('gost-plugin'));
+      expect(_labels(_complete('$ss    plugin: j|')), contains('jls'));
+      expect(
+        _labels(_complete('$ss    plugin-opts:\n      userna|')),
+        contains('username'),
+      );
+    });
+
+    test('completes MASQUE and the fields Concord reads for it', () {
+      const proxy = 'proxies:\n  - name: a\n';
+      expect(_labels(_complete('$proxy    type: masq|')), contains('masque'));
+      const masque = '$proxy    type: masque\n';
+      for (final key in ['public-key', 'ipv6', 'uri', 'network', 'mtu']) {
+        final typed = key.substring(0, 3);
+        expect(_labels(_complete('$masque    $typed|')), contains(key));
+      }
+      expect(
+        _labels(_complete('$masque    network: h|')),
+        unorderedEquals(['h3', 'h2', 'h3-l4proxy']),
+      );
+      expect(
+        _labels(_complete('$masque    name-|')),
+        isNot(contains('name-cert-verify')),
+      );
+    });
+
+    test('completes what a MASQUE node reads under connect-ip', () {
+      const masque = 'proxies:\n  - name: a\n    type: masque\n';
+      expect(_labels(_complete('$masque    protocol: c|')), ['connect-ip']);
+      const standard = '$masque    protocol: connect-ip\n';
+      for (final key in ['username', 'path', 'headers', 'certificate']) {
+        final typed = key.substring(0, 3);
+        expect(_labels(_complete('$standard    $typed|')), contains(key));
+      }
+      expect(
+        _labels(_complete('$standard    publ|')),
+        isNot(contains('public-key')),
+      );
+      expect(
+        _labels(_complete('$standard    network: h|')),
+        unorderedEquals(['h3', 'h2', 'h1']),
+      );
+    });
+
+    test('completes a MASQUE listener', () {
+      const listener = 'listeners:\n  - name: a\n';
+      expect(
+        _labels(_complete('$listener    type: masq|')),
+        contains('masque'),
+      );
+      const masque = '$listener    type: masque\n';
+      expect(
+        _labels(_complete('$masque    adv|')),
+        contains('advertise-routes'),
+      );
+      expect(
+        _labels(_complete('$masque    network:\n      - h|')),
+        unorderedEquals(['h3', 'h2', 'h1']),
+      );
+    });
+
+    test('completes a nested value by the type of the map that holds it', () {
+      List<String> network(String head, String typed, [String tail = '']) =>
+          _labels(_complete('$head    network:\n      $typed|\n$tail'));
+
+      const versions = ['h3', 'h2', 'h1'];
+      String listener(String type) => '  - name: $type\n    type: $type\n';
+      final others = [
+        for (final type in ['tunnel', 'naive', 'masque', 'trusttunnel'])
+          listener(type),
+      ].join();
+      for (final type in ['tunnel', 'naive', 'trusttunnel']) {
+        final head = 'listeners:\n$others${listener(type)}';
+        expect(network(head, '- t', others), ['tcp'], reason: type);
+        expect(network(head, '- u', others), ['udp'], reason: type);
+        expect(network(head, '- h', others), isEmpty, reason: type);
+      }
+      final masque = 'listeners:\n$others${listener('masque')}';
+      expect(network(masque, '- h', others), unorderedEquals(versions));
+      expect(network(masque, '- t', others), isEmpty);
+      expect(
+        network('listeners:\n  - name: a\n', '- t', '    type: tunnel\n'),
+        ['tcp'],
+        reason: 'the type may follow',
+      );
+
+      const node = 'proxies:\n  - name: a\n    type: masque\n';
+      expect(network(node, 'h'), unorderedEquals(['h3', 'h2', 'h3-l4proxy']));
+      expect(
+        network('$node    protocol: connect-ip\n', 'h'),
+        unorderedEquals(versions),
+      );
     });
 
     test('completes the keys of an item the caret line opens', () {
@@ -118,6 +290,11 @@ void main() {
       expect(_labels(completion).first, 'name');
       const nested = 'proxy-groups:\n  - name: G\n    type: select\n  - pro|';
       expect(_inserted(_complete(nested), 'proxies'), 'proxies:\n  \t- ');
+    });
+
+    test('completes the protocol a client came in by', () {
+      expect(_labels(_complete('rules:\n  - IN-TYPE,MAS|')), ['MASQUE']);
+      expect(_labels(_complete('rules:\n  - IN-TYPE,NAI|')), ['NAIVE']);
     });
 
     test('completes rule types, matching segments and abbreviations', () {
@@ -266,6 +443,19 @@ void main() {
     test('stays quiet in comments', () {
       expect(_complete('# mix|'), isNull);
       expect(_complete('mode: rule # gl|'), isNull);
+      expect(_complete("mode: 'rule' # gl|"), isNull);
+    });
+
+    test('completes a name with a number sign inside quotes', () {
+      final completion = _complete('''
+proxies:
+  - name: 'JP #1'
+    type: vmess
+  - name: relay
+    dialer-proxy: 'JP #|
+''');
+      expect(completion!.prefix, 'JP #');
+      expect(_labels(completion), contains('JP #1'));
     });
   });
 
@@ -287,8 +477,45 @@ void main() {
     test('completes known values inside a string', () {
       expect(_labels(script("({ type: 'vm|")), ['vmess']);
       expect(
-        _labels(script("proxy.type === 'hyst|")),
+        _labels(script("p.type === 'hyst|")),
         unorderedEquals(['hysteria2', 'hysteria', 'hysteria2-realm']),
+      );
+      expect(
+        _labels(script("proxy.type === 'hyst|")),
+        unorderedEquals(['hysteria2', 'hysteria']),
+      );
+      expect(
+        _labels(script("proxy?.type === 'hyst|")),
+        unorderedEquals(['hysteria2', 'hysteria']),
+      );
+      expect(
+        _labels(script("proxy?.['type'] === 'hyst|")),
+        unorderedEquals(['hysteria2', 'hysteria']),
+      );
+      expect(
+        _labels(script("listener.type === 'hyst|")),
+        unorderedEquals(['hysteria2', 'hysteria2-realm']),
+      );
+      expect(
+        _labels(script("group.type === 's|")),
+        unorderedEquals(['select', 'smart']),
+      );
+      expect(_labels(script("group.type === 'hyst|")), isEmpty);
+      expect(_labels(script("proxyProvider.type === 'ht|")), ['http']);
+      expect(_labels(script("proxyProvider.type === 'vm|")), isEmpty);
+      expect(_labels(script("config.mode === 'h|")), isEmpty);
+      expect(_labels(script("config.mode === 'a|")), isEmpty);
+      expect(
+        _labels(script("config.proxies[0].type === 'hyst|")),
+        unorderedEquals(['hysteria2', 'hysteria']),
+      );
+      expect(
+        _labels(script("config.proxies?.[0]?.type === 'hyst|")),
+        unorderedEquals(['hysteria2', 'hysteria']),
+      );
+      expect(
+        _labels(script("proxy['type'] === 'hyst|")),
+        unorderedEquals(['hysteria2', 'hysteria']),
       );
     });
 

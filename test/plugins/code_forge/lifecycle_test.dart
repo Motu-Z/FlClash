@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,22 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
 import 'package:prism_ui/prism_ui.dart';
+
+class _ListeningController extends CodeForgeController {
+  final listeners = <VoidCallback>[];
+
+  @override
+  void addListener(VoidCallback listener) {
+    listeners.add(listener);
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    listeners.remove(listener);
+    super.removeListener(listener);
+  }
+}
 
 void main() {
   setUpAll(initEditorNative);
@@ -87,10 +104,10 @@ void main() {
   });
 
   group('a composition in progress', () {
-    Future<CodeForgeController> compose(WidgetTester tester, {Key? key}) async {
-      final controller = CodeForgeController()..text = 'ab';
-      await pumpEditor(tester, controller, key: key);
-      await focusEditor(tester);
+    Future<void> composeAtOne(
+      WidgetTester tester,
+      CodeForgeController controller,
+    ) async {
       controller.selection = const TextSelection.collapsed(offset: 1);
       await tester.pump();
       final value = controller.currentTextEditingValue;
@@ -102,8 +119,64 @@ void main() {
         },
       ]);
       expect(controller.isComposingActive, isTrue);
+    }
+
+    Future<CodeForgeController> compose(WidgetTester tester, {Key? key}) async {
+      final controller = CodeForgeController()..text = 'ab';
+      await pumpEditor(tester, controller, key: key);
+      await focusEditor(tester);
+      await composeAtOne(tester, controller);
       return controller;
     }
+
+    testWidgets('survives a document edit arriving out of order', (
+      tester,
+    ) async {
+      final controller = CodeForgeController()..text = 'original';
+      await pumpEditor(tester, controller);
+      await focusEditor(tester);
+      final version = controller.contentVersion;
+      final older = Completer<CodeForgeDocument>();
+      final pending = controller.trackEdit(
+        older.future.then((document) {
+          expect(
+            controller.replaceDocument(document, expectedVersion: version),
+            isFalse,
+          );
+        }),
+      );
+      final first = await CodeForgeDocument.fromText('older');
+      final second = await CodeForgeDocument.fromText('ab');
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      expect(
+        controller.replaceDocument(second, expectedVersion: version),
+        isTrue,
+      );
+      await composeAtOne(tester, controller);
+      final connection = controller.connection!;
+      older.complete(first);
+      await pending;
+      expect(controller.text, 'ab');
+      expect(controller.imeComposition?.displayText, 'n');
+      expect(controller.connection, same(connection));
+      final history = controller.undoController!;
+      expect(history.undo(), isTrue);
+      expect(controller.text, 'ab');
+      expect(history.undo(), isTrue);
+      expect(controller.text, 'original');
+    });
+
+    testWidgets('is committed before a direct document edit', (tester) async {
+      final controller = await compose(tester);
+      final document = await CodeForgeDocument.fromText('replacement');
+      addTearDown(document.dispose);
+      expect(controller.replaceDocument(document), isTrue);
+      expect(controller.isComposingActive, isFalse);
+      expect(controller.text, 'replacement');
+      expect(controller.undoController!.undo(), isTrue);
+      expect(controller.text, 'anb');
+    });
 
     testWidgets('is committed when the editor turns read-only', (tester) async {
       final controller = await compose(tester);
@@ -168,11 +241,19 @@ void main() {
     for (final finder in finders) {
       addTearDown(finder.dispose);
     }
+    final built = <FindController>[];
     Future<void> pump(int index) => pumpEditor(
       tester,
       controller,
       undoController: undos[index],
       findController: finders[index],
+      finderBuilder: (_, finder) {
+        built.add(finder);
+        return const PreferredSize(
+          preferredSize: Size.zero,
+          child: SizedBox.shrink(),
+        );
+      },
     );
     await pump(0);
     await focusEditor(tester);
@@ -185,12 +266,12 @@ void main() {
     expect(undos[0].undo(), isFalse);
     expect(controller.text, 'a: 123');
 
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    expect(finders[1].isActive, isTrue);
-    expect(finders[0].isActive, isFalse);
+    for (final finder in finders) {
+      finder.show();
+    }
     await settle(tester, 2);
+    expect(built, isNotEmpty);
+    expect(built.every((finder) => identical(finder, finders[1])), isTrue);
   });
 
   testWidgets('a released undo controller leaves the document alone', (
@@ -443,5 +524,20 @@ void main() {
     }
 
     expect(printed, isEmpty);
+  });
+
+  testWidgets('a closed editor leaves no listener on its controller', (
+    tester,
+  ) async {
+    final controller = _ListeningController()..text = 'mode: rule';
+    addTearDown(controller.dispose);
+    final before = controller.listeners.length;
+    await pumpEditor(tester, controller);
+    expect(controller.listeners.length, greaterThan(before));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester, 2);
+
+    expect(controller.listeners, hasLength(before));
   });
 }

@@ -42,6 +42,7 @@ class _UserAgentsViewState extends ConsumerState<UserAgentsView> {
         title: userAgent == null ? appLocalizations.add : appLocalizations.edit,
         value: userAgent ?? '',
         labelText: appLocalizations.userAgent,
+        keyboardType: TextInputType.url,
         inputFormatters: [
           FilteringTextInputFormatter.singleLineFormatter,
           ...TextInputLimits.limit(TextInputLimits.userAgent),
@@ -82,15 +83,10 @@ class _UserAgentsViewState extends ConsumerState<UserAgentsView> {
 
   Future<void> _handleDelete(String userAgent) async {
     final appLocalizations = context.appLocalizations;
-    final res = await dialogs.showMessage(
-      title: appLocalizations.tip,
-      message: TextSpan(
-        text: appLocalizations.deleteTip(appLocalizations.userAgent),
-      ),
-      destructive: true,
-      confirmText: appLocalizations.delete,
+    final confirmed = await dialogs.confirmDelete(
+      appLocalizations.deleteTip(appLocalizations.userAgent),
     );
-    if (!mounted || res != true) {
+    if (!mounted || !confirmed) {
       return;
     }
     _save([..._entries]..remove(userAgent));
@@ -226,10 +222,7 @@ class _UserAgentItem extends StatelessWidget {
             ? context.listInsets.trailing
             : 0,
       ),
-      leading: SizedBox.square(
-        dimension: 24,
-        child: isSelected ? const Center(child: SelectionCheck()) : null,
-      ),
+      leading: SelectionCheck(visible: isSelected),
       title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: trailing,
       onPressed: onSelected,

@@ -1,9 +1,7 @@
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/controller.dart';
-import 'package:fl_clash/core/interface.dart';
-import 'package:fl_clash/core/method.dart';
+import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart';
@@ -21,48 +19,41 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/context_menu.dart';
+import '../helpers/core_mocks.dart';
 import '../helpers/test_app.dart';
+import '../helpers/test_database_providers.dart';
 import '../helpers/test_profiles.dart';
+import '../plugins/code_forge/support.dart' show initEditorNative, settle;
 
-class _MockCore extends Mock implements CoreHandlerInterface {}
-
-class _TestClashProviders extends ClashProviders {
-  _TestClashProviders(this.initial);
-
-  final List<ClashProvider> initial;
+class _RecordingResourcesAction extends ResourcesAction {
+  final updated = <ClashProvider>[];
 
   @override
-  Stream<List<ClashProvider>> build() => Stream.value(initial);
-
-  @override
-  void order(int oldIndex, int newIndex) {}
+  Future<void> updateRuleProvider(ClashProvider provider) async =>
+      updated.add(provider);
 }
 
 class _RecordingClashProvidersAction extends ClashProvidersAction {
   final List<Profile> usedBy;
   final Exception? putFailure;
   final put = <ClashProvider>[];
-  final refreshed = <ClashProvider>[];
   final deleted = <ClashProvider>[];
 
   _RecordingClashProvidersAction({this.usedBy = const [], this.putFailure});
 
+  void _put(ClashProvider provider) =>
+      putFailure == null ? put.add(provider) : throw putFailure!;
+
   @override
-  Future<ClashProvider> putProvider(
+  Future<void> add(ClashProvider provider, {List<int>? content}) async =>
+      _put(provider);
+
+  @override
+  Future<void> change(
     ClashProvider provider, {
-    ClashProvider? previous,
+    required ClashProvider previous,
     List<int>? content,
-    bool refresh = false,
-  }) async {
-    if (putFailure case final failure?) {
-      throw failure;
-    }
-    put.add(provider);
-    if (refresh) {
-      refreshed.add(provider);
-    }
-    return provider;
-  }
+  }) async => _put(provider);
 
   @override
   void delProvider(ClashProvider provider) => deleted.add(provider);
@@ -99,11 +90,6 @@ Finder _rowField(String title) => find.descendant(
   matching: find.byType(TextFormField),
 );
 
-Finder _formField(String title) => find.descendant(
-  of: find.widgetWithText(FormRow, title),
-  matching: find.byType(TextFormField),
-);
-
 void main() {
   late Directory home;
 
@@ -134,7 +120,7 @@ void main() {
       tester,
       overrides: [
         clashProvidersProvider.overrideWith(
-          () => _TestClashProviders(const [cached]),
+          () => TestClashProviders(const [cached]),
         ),
       ],
     );
@@ -168,6 +154,44 @@ void main() {
     format: RuleProviderFormat.mrs,
   );
 
+  testWidgets('a new rule set closes its editor after the action saves it', (
+    tester,
+  ) async {
+    await tester.runAsync(initEditorNative);
+    final action = _RecordingClashProvidersAction();
+    final container = _containerFor(
+      tester,
+      overrides: [
+        clashProvidersProvider.overrideWith(() => TestClashProviders([])),
+        clashProvidersActionProvider.overrideWith(() => action),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const TestApp(child: ClashProvidersView()),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start from scratch'));
+    await settle(tester, 22);
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(EditorPage),
+        matching: find.byType(TextField),
+      ),
+      'Local list',
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip(currentAppLocalizations.save));
+    await settle(tester, 12);
+    expect(action.put.single.label, 'Local list');
+    expect(find.byType(EditorPage), findsNothing);
+  });
+
   testWidgets('a url import rejects a name another rule set has', (
     tester,
   ) async {
@@ -176,7 +200,7 @@ void main() {
       tester,
       overrides: [
         clashProvidersProvider.overrideWith(
-          () => _TestClashProviders([appRules]),
+          () => TestClashProviders([appRules]),
         ),
         clashProvidersActionProvider.overrideWith(() => action),
       ],
@@ -195,14 +219,14 @@ void main() {
     await tester.tap(find.text('Import from URL'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(_formField('Name'), 'Ad block');
-    await tester.enterText(_formField('URL'), 'https://example.com/more.yaml');
+    await tester.enterText(_rowField('Name'), 'Ad block');
+    await tester.enterText(_rowField('URL'), 'https://example.com/more.yaml');
     await tester.tap(find.text('Submit'));
     await tester.pumpAndSettle();
 
     expect(action.put, isEmpty);
 
-    await tester.enterText(_formField('Name'), 'Extra rules');
+    await tester.enterText(_rowField('Name'), 'Extra rules');
     await tester.tap(find.text('Submit'));
     await tester.pumpAndSettle();
 
@@ -216,9 +240,7 @@ void main() {
     final container = _containerFor(
       tester,
       overrides: [
-        clashProvidersProvider.overrideWith(
-          () => _TestClashProviders(const []),
-        ),
+        clashProvidersProvider.overrideWith(() => TestClashProviders(const [])),
         clashProvidersActionProvider.overrideWith(() => action),
       ],
     );
@@ -236,7 +258,7 @@ void main() {
     await tester.tap(find.text('Import from URL'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(_formField('URL'), 'https://example.com/ads.list');
+    await tester.enterText(_rowField('URL'), 'https://example.com/ads.list');
     await tester.tap(find.text('Submit'));
     await tester.pumpAndSettle();
 
@@ -253,7 +275,7 @@ void main() {
       tester,
       overrides: [
         clashProvidersProvider.overrideWith(
-          () => _TestClashProviders([appRules]),
+          () => TestClashProviders([appRules]),
         ),
         clashProvidersActionProvider.overrideWith(() => action),
       ],
@@ -290,21 +312,68 @@ void main() {
     ]);
   });
 
+  testWidgets(
+    'one remaining batch rule set reports its task number and the underlying error',
+    (tester) async {
+      final action = _RecordingClashProvidersAction(
+        putFailure: const FormatException('invalid'),
+      );
+      final container = _containerFor(
+        tester,
+        overrides: [
+          clashProvidersProvider.overrideWith(
+            () => TestClashProviders([appRules]),
+          ),
+          clashProvidersActionProvider.overrideWith(() => action),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const TestApp(child: ClashProvidersView()),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Add'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Import from URL'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Batch import'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField),
+        'https://example.com/ads.yaml\n'
+        'https://rules.test/https%3A%2F%2Fuser%3Apass%40a%2Fsub%3Ftoken%3Dsecret',
+      );
+      await tester.pump();
+      final logs = <String>[];
+      final previous = debugPrint;
+      addTearDown(() => debugPrint = previous);
+      debugPrint = (message, {wrapWidth}) => logs.add(message ?? '');
+      await tester.tap(find.text('Submit'));
+      await tester.pumpAndSettle();
+      expect(logs.join(), contains('#1 ===> FormatException: invalid'));
+      final l10n = currentAppLocalizations;
+      expect(
+        find.text(l10n.failedItem('#1', 'FormatException: invalid')),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('a rule set the Core cannot read says why and is not saved', (
     tester,
   ) async {
     final action = _RecordingClashProvidersAction(
       putFailure: const CoreMethodException(
-        code: 'rule_set_mixed',
-        message: 'rule set mixes domains and IP ranges',
+        code: 'rule_set_invalid',
+        message: 'not a rule set',
       ),
     );
     final container = _containerFor(
       tester,
       overrides: [
-        clashProvidersProvider.overrideWith(
-          () => _TestClashProviders(const []),
-        ),
+        clashProvidersProvider.overrideWith(() => TestClashProviders(const [])),
         clashProvidersActionProvider.overrideWith(() => action),
       ],
     );
@@ -321,16 +390,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Import from URL'));
     await tester.pumpAndSettle();
-    await tester.enterText(_formField('URL'), 'https://example.com/mixed.list');
+    await tester.enterText(_rowField('URL'), 'https://example.com/page.html');
     await tester.tap(find.text('Submit'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text(
-        'The rule set mixes domains and IP ranges, so its type cannot be told',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('This file cannot be read as a rule set'), findsOneWidget);
     expect(action.put, isEmpty);
   });
 
@@ -346,7 +410,7 @@ void main() {
       tester,
       overrides: [
         clashProvidersProvider.overrideWith(
-          () => _TestClashProviders(const [local]),
+          () => TestClashProviders(const [local]),
         ),
       ],
     );
@@ -377,14 +441,14 @@ void main() {
   });
 
   testWidgets('a remote rule set syncs through the action', (tester) async {
-    final action = _RecordingClashProvidersAction();
+    final resources = _RecordingResourcesAction();
     final container = _containerFor(
       tester,
       overrides: [
         clashProvidersProvider.overrideWith(
-          () => _TestClashProviders([appRules]),
+          () => TestClashProviders([appRules]),
         ),
-        clashProvidersActionProvider.overrideWith(() => action),
+        resourcesActionProvider.overrideWith(() => resources),
       ],
     );
 
@@ -404,19 +468,21 @@ void main() {
     await tester.tap(find.text('Sync'));
     await tester.pumpAndSettle();
 
-    expect(action.refreshed, [appRules]);
+    expect(resources.updated, [appRules]);
   });
 
   testWidgets('a remote rule set previews read-only on a tap', (tester) async {
-    final core = _MockCore();
-    when(() => core.dumpRuleSet(any())).thenAnswer((_) async => 'payload: []');
+    final mocks = coreMocks();
+    when(
+      () => mocks.api.dumpRuleSet(any()),
+    ).thenAnswer((_) async => 'payload: []');
     final container = _containerFor(
       tester,
       overrides: [
         clashProvidersProvider.overrideWith(
-          () => _TestClashProviders([appRules]),
+          () => TestClashProviders([appRules]),
         ),
-        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+        coreHandlerProvider.overrideWithValue(mocks.controller),
       ],
     );
 
@@ -443,7 +509,7 @@ void main() {
       tester,
       overrides: [
         clashProvidersProvider.overrideWith(
-          () => _TestClashProviders([appRules]),
+          () => TestClashProviders([appRules]),
         ),
         clashProvidersActionProvider.overrideWith(() => action),
       ],
@@ -463,6 +529,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Behavior'), findsNothing);
     expect(find.text('Format'), findsNothing);
+    final url = tester.widget<EditableText>(
+      find.descendant(
+        of: _rowField('URL'),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(url.autocorrect, isFalse);
+    expect(url.enableIMEPersonalizedLearning, isFalse);
 
     await tester.enterText(_rowField('URL'), 'https://example.com/ads.list');
     await tester.tap(find.widgetWithText(TextButton, 'Save'));
@@ -482,7 +556,7 @@ void main() {
       tester,
       overrides: [
         clashProvidersProvider.overrideWith(
-          () => _TestClashProviders([appRules]),
+          () => TestClashProviders([appRules]),
         ),
         clashProvidersActionProvider.overrideWith(() => action),
       ],
@@ -516,7 +590,7 @@ void main() {
         tester,
         overrides: [
           clashProvidersProvider.overrideWith(
-            () => _TestClashProviders([appRules]),
+            () => TestClashProviders([appRules]),
           ),
           clashProvidersActionProvider.overrideWith(() => action),
         ],
@@ -535,7 +609,7 @@ void main() {
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('used by Work'), findsOneWidget);
+      expect(find.text(currentAppLocalizations.providerInUse), findsOneWidget);
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
 

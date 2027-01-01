@@ -5,11 +5,13 @@ import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/ui/list_item.dart';
 import 'package:fl_clash/views/config/general.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/host.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
 
@@ -47,6 +49,54 @@ void main() {
 
   PatchClashConfig config() => container.read(patchClashConfigProvider);
 
+  testWidgets('offers auto launch only where macOS can do it', (tester) async {
+    final version = container.read(versionProvider.notifier);
+    for (final (major, offers) in [(12, false), (13, true)]) {
+      version.value = major;
+      await pumpGeneralView(tester);
+      expect(
+        find.text(currentAppLocalizations.autoLaunch),
+        offers ? findsOneWidget : findsNothing,
+        reason: 'macOS $major',
+      );
+    }
+  }, skip: !system.isMacOS);
+
+  hostWidgets('shows auto launch as the system has it and turns that on', (
+    tester,
+  ) async {
+    container.read(versionProvider.notifier).value = 13;
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(autoLaunch: true));
+    final asked = <Object?>[];
+    widgetStore.run.answers['autostart.set'] = (params) {
+      asked.add(params);
+      widgetStore.run.showAutostart(true);
+      return null;
+    };
+    widgetStore.run.showAutostart(false);
+    await pumpGeneralView(tester);
+    final title = find.text(currentAppLocalizations.autoLaunch);
+    bool isOn() => tester
+        .widget<Switch>(
+          find.descendant(
+            of: find.ancestor(of: title, matching: find.byType(ListItem)),
+            matching: find.byType(Switch),
+          ),
+        )
+        .value;
+    expect(isOn(), isFalse);
+
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+
+    expect(asked, [
+      {'enabled': true},
+    ]);
+    expect(isOn(), isTrue);
+  });
+
   testWidgets('keeps the update settings off the requests group', (
     tester,
   ) async {
@@ -81,6 +131,31 @@ void main() {
     expect(find.text(l.tcpConcurrent), findsOneWidget);
   });
 
+  testWidgets('statistics hold the process lookup on until turned off', (
+    tester,
+  ) async {
+    await pumpGeneralView(tester);
+    final l = currentAppLocalizations;
+    Finder toggle(String title) => find.descendant(
+      of: find.widgetWithText(ListItem, title),
+      matching: find.byType(Switch),
+    );
+
+    expect(tester.widget<Switch>(toggle(l.alwaysFindProcess)).value, isTrue);
+    expect(
+      tester.widget<Switch>(toggle(l.alwaysFindProcess)).onChanged,
+      isNull,
+    );
+
+    await tester.tap(find.text(l.trafficUsage));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Switch>(toggle(l.alwaysFindProcess)).value, isFalse);
+    await tester.tap(find.text(l.alwaysFindProcess));
+    await tester.pumpAndSettle();
+    expect(config().findProcessMode, FindProcessMode.always);
+  });
+
   testWidgets('removing an override resets its value', (tester) async {
     container
         .read(patchClashConfigProvider.notifier)
@@ -93,7 +168,6 @@ void main() {
     await pumpGeneralView(tester);
     final l = currentAppLocalizations;
     expect(find.text('IPv6'), findsOneWidget);
-    expect(find.textContaining(l.ipv6Desc), findsOneWidget);
 
     await tester.tap(find.byTooltip(l.remove));
     await tester.pumpAndSettle();
@@ -101,6 +175,24 @@ void main() {
     expect(config().generalOverrideKeys, isEmpty);
     expect(config().ipv6, defaultClashConfig.ipv6);
     expect(find.text('IPv6'), findsNothing);
+  });
+
+  testWidgets('cross-origin access shows with the controller, on by '
+      'default, and turns off', (tester) async {
+    await pumpGeneralView(tester);
+    final l = currentAppLocalizations;
+    expect(find.text(l.externalControllerCors), findsNothing);
+    expect(find.textContaining(l.externalControllerCorsDesc), findsNothing);
+
+    await tester.tap(find.text(l.externalController));
+    await tester.pumpAndSettle();
+    expect(find.text(l.externalControllerCors), findsOneWidget);
+    expect(find.textContaining(l.externalControllerCorsDesc), findsOneWidget);
+    expect(config().externalControllerCors, isTrue);
+
+    await tester.tap(find.text(l.externalControllerCors));
+    await tester.pumpAndSettle();
+    expect(config().externalControllerCors, isFalse);
   });
 
   testWidgets('the test URL takes only a URL', (tester) async {
@@ -115,6 +207,9 @@ void main() {
 
     await tester.tap(find.text(l.testUrl));
     await tester.pumpAndSettle();
+    final input = tester.widget<EditableText>(find.byType(EditableText));
+    expect(input.autocorrect, isFalse);
+    expect(input.enableIMEPersonalizedLearning, isFalse);
     await tester.enterText(find.byType(TextField), 'not a url');
     await tester.tap(find.text(l.submit));
     await tester.pumpAndSettle();

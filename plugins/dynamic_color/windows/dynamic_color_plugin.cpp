@@ -62,7 +62,7 @@ static BOOL GetAccentColorViaRegistry(int64_t& argbColor) {
 }
 
 static BOOL GetWindowColorViaDwmUndocd(int64_t& argbColor) {
-  HMODULE hDwmDll = LoadLibrary(L"dwmapi.dll");
+  HMODULE hDwmDll = LoadLibraryExW(L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
   if (!hDwmDll) {
     return FALSE;
   }
@@ -70,7 +70,8 @@ static BOOL GetWindowColorViaDwmUndocd(int64_t& argbColor) {
   *(FARPROC *)&DwmGetColorizationParameters = GetProcAddress(hDwmDll,(LPCSTR)127);
 
   COLORIZATIONPARAMS colorParams;
-  if (SUCCEEDED(DwmGetColorizationParameters(&colorParams))) {
+  if (DwmGetColorizationParameters &&
+      SUCCEEDED(DwmGetColorizationParameters(&colorParams))) {
     argbColor = colorParams.clrColor;
     FreeLibrary(hDwmDll);
     return TRUE;
@@ -84,7 +85,7 @@ static BOOL GetWindowColorViaDwmRegistry(int64_t& argbColor) {
   DWORD argb = 0;
   DWORD resultSize = sizeof(argb);
 
-  if (SUCCEEDED(
+  if (
     RegGetValue(
       HKEY_CURRENT_USER,
       L"Software\\Microsoft\\Windows\\DWM",
@@ -93,8 +94,8 @@ static BOOL GetWindowColorViaDwmRegistry(int64_t& argbColor) {
       nullptr,
       &argb,
       &resultSize
-    )
-  )) {
+    ) == ERROR_SUCCESS
+  ) {
     argbColor = argb;
     return TRUE;
   }

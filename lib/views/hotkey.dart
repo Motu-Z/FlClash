@@ -4,6 +4,7 @@ import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/views/dashboard/widgets/outbound_mode.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -15,11 +16,11 @@ Glyph _glyphOf(HotAction action) {
     HotAction.start => AppGlyphs.playPause(0),
     HotAction.exit => AppGlyphs.close,
     HotAction.mode => AppGlyphs.split,
-    HotAction.ruleMode => AppGlyphs.rules,
-    HotAction.globalMode => AppGlyphs.language,
-    HotAction.directMode => AppGlyphs.target,
+    HotAction.ruleMode => outboundModeGlyphOf(Mode.rule),
+    HotAction.globalMode => outboundModeGlyphOf(Mode.global),
+    HotAction.directMode => outboundModeGlyphOf(Mode.direct),
     HotAction.proxy => AppGlyphs.shuffle,
-    HotAction.tun => AppGlyphs.vpn,
+    HotAction.tun => AppGlyphs.tun,
     HotAction.copyEnv => AppGlyphs.code,
     HotAction.delayTest => AppGlyphs.bolt,
     HotAction.updateProfiles => AppGlyphs.sync,
@@ -140,7 +141,7 @@ class _HotKeyIntro extends StatelessWidget {
       ),
       decoration: ShapeDecoration(
         color: context.raisedSurfaceLevel.colorOf(colorScheme),
-        shape: AppShape.xl,
+        shape: AppShape.all(AppCorner.listGroup),
       ),
       child: Row(
         spacing: 14,
@@ -174,7 +175,7 @@ class _HotKeyItem extends ConsumerWidget {
     final colorScheme = context.colorScheme;
     final hotKeyAction = ref.watch(getHotKeyActionProvider(action));
     final failure = ref.watch(
-      hotKeyFailuresProvider.select((state) => state[action]),
+      hotKeyFailuresProvider.select((state) => state[action.name]),
     );
     final key = hotKeyAction.key;
     return DecorationListItem(

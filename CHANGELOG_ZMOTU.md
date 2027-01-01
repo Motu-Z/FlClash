@@ -2,6 +2,16 @@
 
 This changelog tracks changes specific to the `Motu-Z/FlClash` Windows desktop fork. For upstream release history from `chen08209/FlClash`, see [CHANGELOG.md](CHANGELOG.md).
 
+## v0.9.7-M.6
+
+### Features
+- **merge**: Rebased on upstream FlClash v0.9.7 (Concord core and the Rust host service replacing the Go Core and the Dart data/recipe layer). All fork features were ported onto the new architecture: Windows app proxy (Tools -> App Proxy, process scanning, manual EXE list, `PROCESS-PATH` rules), rule targeting proxy groups, local rule editing from connections, custom Windows TUN adapter name, fork versioning (`-M.N`) and update checks pointed at `Motu-Z/FlClash`.
+- **updates**: The host update check accepts the fork's `-M.N` and legacy `-ZMotu.N` tags as published releases.
+- **release**: Fork releases stay Windows-only (amd64 and arm64 setup/portable) with fork notes generated from `CHANGELOG_ZMOTU.md`.
+
+### Notes
+- The legacy Dart `makeRealProfileTask` rule merge, Drift database and helper stop-budget code were removed with the upstream architecture; profile recipes and helper lifecycle now live in the Rust host/helper.
+
 ## v0.9.5-M.5
 
 ### Features

@@ -204,19 +204,14 @@ List<TimelineEvent> trackerTimelineEvents(
       at: at(timing?.dialEnd ?? timing?.connected),
       mark: failure != null ? RailMark.error : RailMark.step,
     ),
-    if (rsFeature && metadata.mitm)
-      TimelineEvent(
-        kind: appLocalizations.decryption,
-        title: appLocalizations.connectionsDecrypted,
+    if (metadata.decryption case final decryption?)
+      _decryptionEvent(
+        appLocalizations,
+        decryption,
+        noRequest: end?.noRequest ?? false,
         at: at(timing?.decrypted),
       ),
-    if (rsFeature && metadata.mitmRefused)
-      TimelineEvent(
-        kind: appLocalizations.decryption,
-        title: appLocalizations.mitmCertificateRefused,
-        mark: RailMark.error,
-      ),
-    if (rsFeature && first != null && latest != null)
+    if (first != null && latest != null)
       TimelineEvent(
         kind: 'HTTP',
         title: appLocalizations.httpRequestCount(exchanges.length),
@@ -251,6 +246,25 @@ List<TimelineEvent> trackerTimelineEvents(
       ),
   ];
 }
+
+TimelineEvent _decryptionEvent(
+  AppLocalizations appLocalizations,
+  ConnectionDecryption decryption, {
+  required bool noRequest,
+  required DateTime? at,
+}) => TimelineEvent(
+  kind: appLocalizations.decryption,
+  title: decryption.outcome.label,
+  notes: [
+    if (decryption.reason == UndecryptedReason.refused)
+      (appLocalizations.mitmCertificateRefused, RecordTone.neutral),
+    if (noRequest) (appLocalizations.connectionNoRequest, RecordTone.neutral),
+  ],
+  at: at,
+  mark: decryption.outcome == DecryptionOutcome.failed
+      ? RailMark.error
+      : RailMark.step,
+);
 
 /// What happened to a connection, step by step from its address to now; the
 /// steps the Core timed carry their time.
@@ -287,7 +301,7 @@ class TrackerTimeline extends ConsumerWidget {
           )
         : null;
     var exchanges = const <MitmExchangeSummary>[];
-    if (rsFeature && onOpenRequests != null) {
+    if (onOpenRequests != null) {
       exchanges =
           ref.watch(mitmExchangesProvider(trackerInfo.id)).value?.exchanges ??
           const [];
@@ -310,7 +324,6 @@ class TrackerTimeline extends ConsumerWidget {
     final timed = trackerInfo.timing != null;
     final times = timed ? _timeLabels(context, events) : null;
     return generateSection(
-      atTop: true,
       items: [
         for (final (index, event) in events.indexed)
           _EventRow(

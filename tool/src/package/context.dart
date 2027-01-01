@@ -11,11 +11,10 @@ class PackageContext {
     required this.root,
     required this.os,
     required this.arch,
-    required this.line,
     required this.version,
     required this.channel,
     required this.commit,
-    required this.pubspecVersion,
+    required this.installedVersion,
     required this.description,
     required this.outputDirectory,
   });
@@ -23,19 +22,18 @@ class PackageContext {
   final String root;
   final ReleaseOs os;
   final ReleaseArch arch;
-  final ReleaseLine line;
   final String version;
   final String channel;
   final String commit;
 
   /// `X.Y.Z+N`, which the installers and package managers record.
-  final String pubspecVersion;
+  final String installedVersion;
   final String description;
   final String outputDirectory;
 
-  String get buildName => pubspecVersion.split('+').first;
+  String get buildName => installedVersion.split('+').first;
 
-  String get buildNumber => pubspecVersion.split('+').last;
+  String get buildNumber => installedVersion.split('+').last;
 
   String path(String relative) => p.join(root, relative);
 

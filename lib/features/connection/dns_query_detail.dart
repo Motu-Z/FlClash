@@ -35,15 +35,26 @@ class DnsQueryDetailSheet extends StatelessWidget {
 }
 
 String dnsFailureTitle(AppLocalizations appLocalizations, DnsQuery dnsQuery) {
-  final error = dnsQuery.error;
-  // A rule answers through mihomo's rcode:// upstream; the rest is Go's wording.
+  // A rule answers through mihomo's rcode:// upstream.
   if (dnsQuery.upstream.startsWith('rcode://')) {
     return appLocalizations.dnsBlockedByRule;
   }
-  if (error.contains('i/o timeout') || error.contains('deadline exceeded')) {
+  return dnsFailureText(
+    appLocalizations,
+    rcode: dnsQuery.rcode,
+    timedOut: dnsQuery.timedOut,
+  );
+}
+
+String dnsFailureText(
+  AppLocalizations appLocalizations, {
+  String rcode = '',
+  bool timedOut = false,
+}) {
+  if (timedOut) {
     return appLocalizations.dnsTimedOut;
   }
-  return switch (dnsQuery.rcode) {
+  return switch (rcode) {
     'NXDOMAIN' => appLocalizations.dnsNoSuchDomain,
     'SERVFAIL' => appLocalizations.dnsServerFailure,
     'REFUSED' => appLocalizations.dnsRefused,
@@ -77,7 +88,7 @@ class DnsQueryDetailView extends ConsumerWidget {
     final appLocalizations = context.appLocalizations;
     final id = dnsQuery.id;
     final related = id == null
-        ? const <String>[]
+        ? const <int>[]
         : ref.watch(requestsProvider.select((log) => log.resolvedBy(id)));
     final failed = dnsQuery.isFailed;
     final answers = dnsQuery.answers;
@@ -115,70 +126,55 @@ class DnsQueryDetailView extends ConsumerWidget {
       scale: ListTextScale.compact,
       child: CustomScrollView(
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              margin,
-              context.contentTopPadding,
-              margin,
-              margin + context.bottomInset,
+          SliverSections(
+            bottom: margin,
+            header: Padding(
+              padding: const EdgeInsets.only(bottom: _headerGap),
+              child: _DnsQueryHeader(dnsQuery: dnsQuery, showsMenu: showsMenu),
             ),
-            sliver: SliverMainAxisGroup(
-              slivers: [
+            slivers: [
+              if (failed)
                 SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: _headerGap),
-                    child: _DnsQueryHeader(
-                      dnsQuery: dnsQuery,
-                      showsMenu: showsMenu,
-                    ),
+                  child: generateSection(
+                    title: appLocalizations.error,
+                    items: [
+                      DetailRow.stacked(
+                        leading: GlyphIcon(
+                          AppGlyphs.error,
+                          color: context.colorScheme.error,
+                        ),
+                        title: dnsFailureTitle(appLocalizations, dnsQuery),
+                        value: dnsQuery.error.isNotEmpty
+                            ? dnsQuery.error
+                            : dnsQuery.rcode,
+                        copyable: true,
+                      ),
+                    ],
                   ),
                 ),
-                if (failed)
-                  SliverToBoxAdapter(
-                    child: generateSection(
-                      title: appLocalizations.error,
-                      atTop: true,
-                      items: [
-                        DetailRow.stacked(
-                          leading: GlyphIcon(
-                            AppGlyphs.error,
-                            color: context.colorScheme.error,
-                          ),
-                          title: dnsFailureTitle(appLocalizations, dnsQuery),
-                          value: dnsQuery.error.isNotEmpty
-                              ? dnsQuery.error
-                              : dnsQuery.rcode,
-                          copyable: true,
-                        ),
-                      ],
-                    ),
-                  ),
+              if (answers.isNotEmpty)
                 SliverToBoxAdapter(
                   child: generateSection(
                     title: '${appLocalizations.answers} ${answers.length}',
-                    atTop: !failed,
                     items: [
                       for (final answer in answers) _AnswerRow(answer: answer),
                     ],
                   ),
                 ),
-                if (related.isNotEmpty)
-                  SliverRelatedConnections(
-                    title:
-                        '${appLocalizations.relatedConnections} ${related.length}',
-                    ids: related,
-                    atTop: !failed && answers.isEmpty,
-                    onOpenConnection: onOpenConnection,
-                  ),
-                SliverToBoxAdapter(
-                  child: generateSection(
-                    title: appLocalizations.dnsQueryFields,
-                    atTop: !failed && answers.isEmpty && related.isEmpty,
-                    items: fields,
-                  ),
+              if (related.isNotEmpty)
+                SliverRelatedConnections(
+                  title:
+                      '${appLocalizations.relatedConnections} ${related.length}',
+                  ids: related,
+                  onOpenConnection: onOpenConnection,
                 ),
-              ],
-            ),
+              SliverToBoxAdapter(
+                child: generateSection(
+                  title: appLocalizations.dnsQueryFields,
+                  items: fields,
+                ),
+              ),
+            ],
           ),
         ],
       ),

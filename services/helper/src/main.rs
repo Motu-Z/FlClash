@@ -1,13 +1,10 @@
-#[cfg(not(any(
-    all(feature = "windows-service", target_os = "windows"),
-    target_os = "linux"
-)))]
-use crate::service::hub::run_service;
-#[cfg(not(any(
-    all(feature = "windows-service", target_os = "windows"),
-    target_os = "linux"
-)))]
-use tokio::runtime::Runtime;
+#![cfg_attr(
+    not(any(
+        all(feature = "windows-service", target_os = "windows"),
+        target_os = "linux"
+    )),
+    allow(dead_code)
+)]
 
 mod service;
 
@@ -25,10 +22,6 @@ pub fn main() -> anyhow::Result<()> {
     all(feature = "windows-service", target_os = "windows"),
     target_os = "linux"
 )))]
-fn main() {
-    if let Ok(rt) = Runtime::new() {
-        rt.block_on(async {
-            let _ = run_service().await;
-        });
-    }
+fn main() -> anyhow::Result<()> {
+    anyhow::bail!("this build has no service to run")
 }

@@ -88,7 +88,6 @@ List<PopupMenuItem> trackerDetailMenuItems(
   final createLabel = matchedLocal == null && trackerInfo.rule.isNotEmpty
       ? appLocalizations.createOverrideRule
       : appLocalizations.createRuleFromConnection;
-
   return [
     if (metadata.host.isNotEmpty)
       copyMenuItem(appLocalizations.copyHost, metadata.host),
@@ -139,7 +138,7 @@ List<PopupMenuItem> trackerDetailMenuItems(
         ),
       ),
     ),
-    if (rsFeature && mitmChange != null)
+    if (mitmChange != null)
       PopupMenuItem(
         glyph: AppGlyphs.lock,
         label: mitmChange.title,

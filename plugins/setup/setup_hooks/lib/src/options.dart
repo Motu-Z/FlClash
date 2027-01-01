@@ -6,36 +6,23 @@ import 'package:yaml/yaml.dart';
 
 final _log = Logger('options');
 
+const concordDir = 'concord';
+
 class BuildConfig {
   const BuildConfig({
-    required this.tags,
-    required this.goLdflags,
-    required this.coreVersion,
-    required this.coreDir,
-    required this.coreName,
-    required this.outputDir,
+    required this.coreBundleId,
+    required this.productName,
     required this.helperDir,
-    required this.helperName,
   });
 
-  final String tags;
-  final String goLdflags;
-  final String coreVersion;
-  final String coreDir;
-  final String coreName;
-  final String outputDir;
+  final String coreBundleId;
+  final String productName;
   final String helperDir;
-  final String helperName;
 
   static const _defaults = BuildConfig(
-    tags: 'with_gvisor',
-    goLdflags: '-w -s',
-    coreVersion: '',
-    coreDir: 'core',
-    coreName: 'FlClashCore',
-    outputDir: 'libclash',
+    coreBundleId: 'com.follow.clash.core',
+    productName: 'FlClash',
     helperDir: 'services/helper',
-    helperName: 'FlClashHelperService',
   );
 
   static BuildConfig load({required String rootDir}) {
@@ -47,25 +34,9 @@ class BuildConfig {
     final yaml = loadYaml(file.readAsStringSync()) as YamlMap?;
     if (yaml == null) return _defaults;
     return BuildConfig(
-      tags: yaml['tags'] as String? ?? _defaults.tags,
-      goLdflags: yaml['go_ldflags'] as String? ?? _defaults.goLdflags,
-      coreVersion: yaml['core_version'] as String? ?? _defaults.coreVersion,
-      coreDir: yaml['core_dir'] as String? ?? _defaults.coreDir,
-      coreName: yaml['core_name'] as String? ?? _defaults.coreName,
-      outputDir: yaml['output_dir'] as String? ?? _defaults.outputDir,
+      coreBundleId: yaml['core_bundle_id'] as String? ?? _defaults.coreBundleId,
+      productName: yaml['product_name'] as String? ?? _defaults.productName,
       helperDir: yaml['helper_dir'] as String? ?? _defaults.helperDir,
-      helperName: yaml['helper_name'] as String? ?? _defaults.helperName,
     );
   }
-
-  Map<String, String> toFingerprintMap() => {
-    'tags': tags,
-    'go_ldflags': goLdflags,
-    'core_version': coreVersion,
-    'core_dir': coreDir,
-    'core_name': coreName,
-    'output_dir': outputDir,
-    'helper_dir': helperDir,
-    'helper_name': helperName,
-  };
 }

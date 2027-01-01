@@ -88,6 +88,13 @@ void main() {
       expect(rule.ruleTarget, 'DIRECT');
     });
 
+    test('ends a quoted payload where the core does', () {
+      final rule = Rule.parse('URL-REGEX,"^https://a.example/x{1,2}",REJECT');
+
+      expect(rule.content, '"^https://a.example/x{1,2}"');
+      expect(rule.ruleTarget, 'REJECT');
+    });
+
     test('keeps commas inside a regex payload', () {
       final rule = Rule.parse(r'DOMAIN-REGEX,^a{1,3}\.example\.com$,PROXY');
 
@@ -169,6 +176,10 @@ void main() {
         'NOT,((DOMAIN,example.com)),PROXY',
         r'DOMAIN-REGEX,^a{1,3}\.example\.com$,PROXY',
         'DOMAIN-WILDCARD,*.example.com,PROXY',
+        'URL-REGEX,"^https://a.example/x{1,2}",REJECT',
+        'URL-REGEX,^https://a.example/x,REJECT',
+        'USER-AGENT,"Foo, Bar*",DIRECT',
+        'SCRIPT,pick,PROXY',
       ]) {
         expect(Rule.parse(value).rawValue, value, reason: value);
       }
@@ -194,6 +205,8 @@ void main() {
         'DSCP,4,DIRECT',
         'DSCP,0-63,DIRECT',
         'DOMAIN-SUFFIX,example.com,DIRECT',
+        'USER-AGENT,"Foo, Bar*",DIRECT',
+        'USER-AGENT,curl*,DIRECT',
       ]) {
         expect(Rule.parse(value).payloadError, isNull, reason: value);
       }
@@ -220,6 +233,13 @@ void main() {
         Rule.parse('DSCP,64,DIRECT').payloadError,
         RulePayloadError.dscpRange,
       );
+      for (final content in ['x{1,2}', '"a",b']) {
+        expect(
+          Rule(ruleAction: RuleAction.URL_REGEX, content: content).payloadError,
+          RulePayloadError.unquotedComma,
+          reason: content,
+        );
+      }
     });
 
     test('leaves an empty payload to the not-empty check', () {
@@ -229,23 +249,26 @@ void main() {
   });
 
   group('rule list text', () {
-    test('reads back what it writes, quoting only what YAML would misread', () {
-      final rules = [
-        Rule.parse('DOMAIN-SUFFIX,example.com,PROXY'),
-        Rule.parse(r'DOMAIN-REGEX,^a: b$,DIRECT'),
-        Rule.parse("DOMAIN-KEYWORD,it's #1,DIRECT"),
-        Rule.parse('MATCH,DIRECT'),
-      ];
-      final text = encodeRuleList(rules);
+    test(
+      'reads back what it writes, quoting only what YAML would misread',
+      () async {
+        final rules = [
+          Rule.parse('DOMAIN-SUFFIX,example.com,PROXY'),
+          Rule.parse(r'DOMAIN-REGEX,^a: b$,DIRECT'),
+          Rule.parse("DOMAIN-KEYWORD,it's #1,DIRECT"),
+          Rule.parse('MATCH,DIRECT'),
+        ];
+        final text = encodeRuleList(rules);
 
-      expect(text.split('\n').first, '- DOMAIN-SUFFIX,example.com,PROXY');
-      expect(
-        decodeRuleList(text).map((entry) => entry.rule.rawValue),
-        rules.map((rule) => rule.rawValue),
-      );
-    });
+        expect(text.split('\n').first, '- DOMAIN-SUFFIX,example.com,PROXY');
+        expect(
+          (await decodeRuleList(text)).map((entry) => entry.rule.rawValue),
+          rules.map((rule) => rule.rawValue),
+        );
+      },
+    );
 
-    test('takes a whole rules section and bare lines too', () {
+    test('takes a whole rules section and bare lines too', () async {
       for (final content in [
         'rules:\n  - DOMAIN,example.com,DIRECT\n  - MATCH,PROXY\n',
         'DOMAIN,example.com,DIRECT\n\nMATCH,PROXY\n',
@@ -253,16 +276,17 @@ void main() {
         '  - DOMAIN,example.com,DIRECT # mine\n-MATCH,PROXY\r\n',
         "rules:\n- 'DOMAIN,example.com,DIRECT'\n    - MATCH,PROXY\n",
       ]) {
-        expect(decodeRuleList(content).map((entry) => entry.rule.rawValue), [
-          'DOMAIN,example.com,DIRECT',
-          'MATCH,PROXY',
-        ], reason: content);
+        expect(
+          (await decodeRuleList(content)).map((entry) => entry.rule.rawValue),
+          ['DOMAIN,example.com,DIRECT', 'MATCH,PROXY'],
+          reason: content,
+        );
       }
-      expect(decodeRuleList(''), isEmpty);
-      expect(decodeRuleList('rules:'), isEmpty);
+      expect(await decodeRuleList(''), isEmpty);
+      expect(await decodeRuleList('rules:'), isEmpty);
     });
 
-    test('reports the line of an entry with no rule type', () {
+    test('reports the line of an entry with no rule type', () async {
       for (final (content, line) in [
         ('- DOMAIN,example.com,DIRECT\n\n- example.com,DIRECT', 3),
         ('- MATCH,DIRECT\n- {DOMAIN: example.com}', 2),
@@ -271,8 +295,8 @@ void main() {
         ('42', 1),
         ('rules: {a: 1}', 1),
       ]) {
-        expect(
-          () => decodeRuleList(content),
+        await expectLater(
+          decodeRuleList(content),
           throwsA(
             isA<RuleLineException>().having(
               (error) => error.line,
@@ -285,8 +309,32 @@ void main() {
       }
     });
 
-    test('keeps the id of each rule whose text is unchanged', () {
-      final ids = decodeRuleList(
+    test('names an option no rule keeps, with its line', () async {
+      for (final (rule, option) in [
+        ('SCRIPT,pick,PROXY', 'requires-resolve'),
+        ('DOMAIN,a.test,PROXY', 'extended-matching'),
+        ('DOMAIN-SUFFIX,a.test,PROXY', 'extended-matching'),
+        ('DOMAIN-KEYWORD,a,PROXY,no-resolve', 'extended-matching'),
+        ('domain-wildcard,*.a.test,PROXY', ' extended-matching'),
+      ]) {
+        await expectLater(
+          decodeRuleList('- MATCH,DIRECT\n- $rule,$option'),
+          throwsA(
+            isA<RuleLineException>()
+                .having((error) => error.line, 'line', 2)
+                .having((error) => error.option, 'option', option.trim()),
+          ),
+          reason: rule,
+        );
+      }
+
+      const unaffected = '- IP-CIDR,192.0.2.0/24,PROXY,extended-matching';
+      expect(await decodeRuleList(unaffected), hasLength(1));
+    });
+
+    test('keeps the id of each rule whose text is unchanged and gives each '
+        'new one its own', () async {
+      final ids = (await decodeRuleList(
         [
           '- domain,a.com,DIRECT',
           '- DOMAIN,c.com,DIRECT',
@@ -298,10 +346,10 @@ void main() {
           Rule.parse('DOMAIN,b.com,DIRECT', id: 2),
           Rule.parse('DOMAIN,a.com,DIRECT', id: 3),
         ],
-      ).map((entry) => entry.rule.id).toList();
+      )).map((entry) => entry.rule.id).toList();
 
       expect([ids[0], ids[2]], [1, 3]);
-      expect({ids[1], ids[3]}.intersection({1, 2, 3}), isEmpty);
+      expect([ids[1], ids[3]], everyElement(greaterThan(3)));
       expect(ids[1], isNot(ids[3]));
     });
   });

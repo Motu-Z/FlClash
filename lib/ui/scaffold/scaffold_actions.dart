@@ -1,5 +1,80 @@
 part of 'scaffold.dart';
 
+Widget _buildPopButton(
+  BuildContext context, {
+  required bool useCloseIcon,
+  required VoidCallback? onPressed,
+}) {
+  final localizations = UiLocalizations.of(context);
+  return AppBarActionButton(
+    data: useCloseIcon
+        ? IconButtonData(
+            glyph: Glyphs.close,
+            onPressed: onPressed,
+            tooltip: localizations.close,
+          )
+        : IconButtonData(
+            glyph: Glyphs.backFor(defaultTargetPlatform),
+            onPressed: onPressed,
+            tooltip: localizations.back,
+          ),
+  );
+}
+
+Widget? _buildLeadingButton(
+  BuildContext context, {
+  required VoidCallback? closeSheet,
+  required _SheetPop? pop,
+}) {
+  if (pop != null) {
+    if (pop.atFoot) {
+      return null;
+    }
+    return _buildPopButton(
+      context,
+      useCloseIcon: pop.useCloseIcon,
+      onPressed: pop.useCloseIcon
+          ? closeSheet
+          : () => Navigator.of(context).pop(),
+    );
+  }
+  final route = ModalRoute.of(context);
+  if (route?.impliesAppBarDismissal != true) {
+    return null;
+  }
+  return _buildPopButton(
+    context,
+    useCloseIcon: route is PageRoute && route.fullscreenDialog,
+    onPressed: () => Navigator.maybePop(context),
+  );
+}
+
+Widget _buildFootActions(
+  BuildContext context, {
+  required IconButtonData confirmation,
+  required bool loading,
+  required VoidCallback? onCancel,
+}) {
+  final busy = loading || confirmation.isLoading;
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+    child: AlertActions(
+      actions: [
+        TextButton(
+          onPressed: onCancel,
+          child: Text(UiLocalizations.of(context).cancel),
+        ),
+        TextButton(
+          onPressed: busy ? null : confirmation.onPressed,
+          child: busy
+              ? ActivityIndicator(size: TonalButtonSize.bar.icon)
+              : Text(confirmation.tooltip!),
+        ),
+      ],
+    ),
+  );
+}
+
 class _KeywordStrip extends StatelessWidget {
   const _KeywordStrip({required this.keywords});
 
@@ -32,16 +107,85 @@ class _KeywordStrip extends StatelessWidget {
   }
 }
 
-const _maxBarButtons = 3;
 const _maxGroupedActions = 2;
 
 Widget _presentAction(Widget action, {required bool gap}) =>
     gap ? action : BarItemPresence(child: action);
 
+bool _markBusy(
+  List<IconButtonData> shown, {
+  required bool loading,
+  required bool lastIsButton,
+}) {
+  if (!loading) {
+    return false;
+  }
+  if (!lastIsButton || shown.isEmpty) {
+    return true;
+  }
+  shown.last = shown.last.copyWith(isLoading: true);
+  return false;
+}
+
+extension on IconButtonData {
+  Widget? get dotted => switch (this) {
+    DotIconButtonData(:final dot?) => Stack(
+      clipBehavior: Clip.none,
+      children: [
+        GlyphIcon(glyph),
+        PositionedDirectional(
+          top: -2,
+          end: -3,
+          child: DecoratedBox(
+            decoration: ShapeDecoration(color: dot, shape: AppShape.circle),
+            child: const SizedBox.square(dimension: 8),
+          ),
+        ),
+      ],
+    ),
+    DotIconButtonData(:final tint?) => GlyphIcon(glyph, fill: 1, color: tint),
+    _ => null,
+  };
+}
+
+class _BusySlot extends StatelessWidget {
+  const _BusySlot();
+
+  @override
+  Widget build(BuildContext context) => const AppBarActionButton(
+    data: IconButtonData(glyph: Glyphs.more, onPressed: null, isLoading: true),
+  );
+}
+
+/// [dot] colors a dot at the glyph's corner; [tint] colors the glyph, filled.
+class DotIconButtonData extends IconButtonData {
+  const DotIconButtonData({
+    required super.glyph,
+    required super.onPressed,
+    super.tooltip,
+    super.isLoading,
+    this.dot,
+    this.tint,
+  });
+
+  final Color? dot;
+  final Color? tint;
+
+  @override
+  DotIconButtonData copyWith({bool? isLoading}) => DotIconButtonData(
+    glyph: glyph,
+    onPressed: onPressed,
+    tooltip: tooltip,
+    isLoading: isLoading ?? this.isLoading,
+    dot: dot,
+    tint: tint,
+  );
+}
+
 Widget _barButton(IconButtonData data, {Widget? icon}) => ElasticPress(
   enabled:
       !data.isLoading && (data.onPressed != null || data.menuItems != null),
-  child: AppBarActionButton(data: data, icon: icon),
+  child: AppBarActionButton(data: data, icon: icon ?? data.dotted),
 );
 
 /// [Scaffold.selectionActions] as the bar shows them, searching or not.
@@ -68,7 +212,8 @@ class _SelectionButtons {
   ];
 }
 
-({List<IconButtonData> shown, List<PopupMenuItem> overflow}) _foldBarActions({
+({List<IconButtonData> shown, List<PopupMenuItem> overflow}) _foldBarActions(
+  BuildContext context, {
   required bool hasLead,
   IconButtonData? primary,
   List<IconButtonData> icons = const [],
@@ -76,13 +221,14 @@ class _SelectionButtons {
   int widgetCount = 0,
   List<PopupMenuItem> menuItems = const [],
 }) {
+  final maxButtons = ViewScope.isMobileOf(context) ? 3 : 4;
   final foldable = [?primary, ...icons];
   final fixed =
       (hasLead ? 1 : 0) + widgetCount + (confirmation == null ? 0 : 1);
-  if (fixed + foldable.length + (menuItems.isEmpty ? 0 : 1) <= _maxBarButtons) {
+  if (fixed + foldable.length + (menuItems.isEmpty ? 0 : 1) <= maxButtons) {
     return (shown: [...foldable, ?confirmation], overflow: menuItems);
   }
-  final slots = _maxBarButtons - 1 - fixed;
+  final slots = maxButtons - 1 - fixed;
   final kept = foldable.take(slots < 0 ? 0 : slots).toList();
   bool isKept(IconButtonData data) => kept.any((it) => identical(it, data));
   return (
@@ -252,6 +398,7 @@ IconButtonData sortModeAction(
   final localizations = UiLocalizations.of(context);
   return IconButtonData(
     glyph: Glyphs.sort,
+    selectedGlyph: AppGlyphs.sortDone,
     onPressed: onPressed,
     tooltip: localizations.sort,
     isSelected: sorting,

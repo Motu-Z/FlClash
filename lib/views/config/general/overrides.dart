@@ -6,7 +6,6 @@ extension on GeneralOverrideKey {
     GeneralOverrideKey.unifiedDelay => l.unifiedDelay,
     GeneralOverrideKey.tcpConcurrent => l.tcpConcurrent,
     GeneralOverrideKey.ipv6 => 'IPv6',
-    GeneralOverrideKey.geodataLoader => l.geodataLoader,
   };
 }
 
@@ -40,7 +39,7 @@ class _GeneralOverrideSpec
       );
 
   @override
-  String title(AppLocalizations l) => l.core;
+  String title(AppLocalizations l) => l.generalOverrideTitle;
 
   @override
   List<GeneralOverrideKey> get values => GeneralOverrideKey.values;
@@ -55,10 +54,7 @@ class _GeneralOverrideSpec
   String label(GeneralOverrideKey key, AppLocalizations l) => key.label(l);
 
   @override
-  ConfigLabel? description(GeneralOverrideKey key) => switch (key) {
-    GeneralOverrideKey.ipv6 => (l) => l.ipv6Desc,
-    _ => null,
-  };
+  ConfigLabel? description(GeneralOverrideKey key) => null;
 
   @override
   OverrideField<PatchClashConfig> fieldOf(GeneralOverrideKey key) =>
@@ -81,14 +77,6 @@ class _GeneralOverrideSpec
         GeneralOverrideKey.ipv6 => ToggleOverrideField(
           (config) => config.ipv6,
           (config, value) => config.copyWith(ipv6: value),
-        ),
-        GeneralOverrideKey.geodataLoader => ToggleOverrideField(
-          (config) => config.geodataLoader == GeodataLoader.memconservative,
-          (config, value) => config.copyWith(
-            geodataLoader: value
-                ? GeodataLoader.memconservative
-                : GeodataLoader.standard,
-          ),
         ),
       };
 }

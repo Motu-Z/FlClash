@@ -4,21 +4,19 @@ import 'dart:ui' show ImageFilter, lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 part 'scaffold_actions.dart';
+part 'scaffold_search_motion.dart';
 part 'scaffold_search.dart';
 
 class AppBarSearchState {
-  const AppBarSearchState({required this.onSearch, this.query});
+  const AppBarSearchState({required this.onSearch});
 
   final ValueChanged<String> onSearch;
-  final String? query;
-
-  AppBarSearchState withQuery(String? query) =>
-      AppBarSearchState(onSearch: onSearch, query: query);
 }
 
 class ScaffoldKeyword {
@@ -33,9 +31,6 @@ class ScaffoldKeyword {
   final VoidCallback onDeleted;
 }
 
-typedef AppBarSearchStateBuilder =
-    AppBarSearchState? Function(AppBarSearchState? state);
-
 class Scaffold extends StatefulWidget {
   final Widget body;
   final Color? backgroundColor;
@@ -45,7 +40,8 @@ class Scaffold extends StatefulWidget {
   final bool isLoading;
   final List<Widget>? actions;
 
-  /// Reports of the page's state that stand before its buttons and never fold.
+  /// Reports of the page's state that stand before its buttons and never fold,
+  /// each with a press of its own.
   final List<Widget> statusActions;
 
   final IconButtonData? primaryAction;
@@ -72,13 +68,12 @@ class Scaffold extends StatefulWidget {
   /// Removable chips under the bar, kept by the page that filters by them.
   final ValueListenable<List<ScaffoldKeyword>>? keywords;
 
-  /// A line under the [keywords] strip, as a summary of what they select.
-  final Widget? keywordsCaption;
-
   /// A bar of the page's own under the app bar, in place of [keywords].
   final Widget? header;
   final bool? resizeToAvoidBottomInset;
-  final VoidCallback? backAction;
+
+  /// Off, the button that closes a sheet stays and does nothing.
+  final bool canClose;
 
   /// Puts the toggle of the sort mode in the bar.
   final bool canSort;
@@ -92,7 +87,6 @@ class Scaffold extends StatefulWidget {
     this.titleMenuItems = const [],
     this.actions,
     this.statusActions = const [],
-    this.backAction,
     this.isLoading = false,
     this.searchState,
     this.searchActions = const [],
@@ -103,9 +97,9 @@ class Scaffold extends StatefulWidget {
     this.menuItems = const [],
     this.confirmationAction,
     this.keywords,
-    this.keywordsCaption,
     this.header,
     this.resizeToAvoidBottomInset,
+    this.canClose = true,
     this.canSort = false,
   });
 
@@ -115,7 +109,7 @@ class Scaffold extends StatefulWidget {
 
 class ScaffoldState extends State<Scaffold>
     with SingleTickerProviderStateMixin {
-  late final ValueNotifier<AppBarSearchState?> _appBarState;
+  final _searching = ValueNotifier(false);
   final ValueNotifier<bool> _loadingNotifier = ValueNotifier(false);
   final _textController = TextEditingController();
   final _searchFocusNode = FocusNode();
@@ -145,36 +139,27 @@ class ScaffoldState extends State<Scaffold>
   var _searchFillsBar = true;
   var _searchDocked = false;
   var _sorting = false;
-
-  bool get _isSearch {
-    return _appBarState.value?.query != null;
-  }
+  SheetCover? _cover;
 
   @override
   void initState() {
     super.initState();
-    _appBarState = ValueNotifier(widget.searchState);
-    _loadingNotifier.value = widget.isLoading;
     _searchFocusNode.addListener(_handleSearchFocusChange);
     _searchMotion.addStatusListener((status) {
       if (!status.isAnimating) {
-        _searchCovered.value = _isSearch;
+        _searchCovered.value = _searching.value;
       }
     });
     HardwareKeyboard.instance.addHandler(_handleSearchShortcut);
   }
 
-  Future<void> _updateSearchState(AppBarSearchStateBuilder builder) async {
-    _appBarState.value = builder(_appBarState.value);
-  }
-
   void _handleToSearch() {
     _searchOrigin.value = _measureSearchOrigin();
-    _updateSearchState((state) => state?.withQuery(''));
+    _searching.value = true;
     _moveSearch(open: true);
     // The field's autofocus yields to any focus already in the page's scope.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _isSearch) {
+      if (mounted && _searching.value) {
         _searchFocusNode.requestFocus();
       }
     });
@@ -204,7 +189,7 @@ class ScaffoldState extends State<Scaffold>
     _searchCovered.value = false;
     if (context.disableAnimations) {
       _searchMotion.jumpTo(open: open);
-      _searchCovered.value = _isSearch;
+      _searchCovered.value = _searching.value;
       return;
     }
     final origin = _searchOrigin.value;
@@ -239,7 +224,7 @@ class ScaffoldState extends State<Scaffold>
 
   bool _handleSearchShortcut(KeyEvent event) {
     if (event is! KeyDownEvent ||
-        _appBarState.value == null ||
+        widget.searchState == null ||
         _sorting ||
         !controlSingleActivator(
           LogicalKeyboardKey.keyF,
@@ -247,7 +232,7 @@ class ScaffoldState extends State<Scaffold>
         !_isFrontmost) {
       return false;
     }
-    if (_isSearch || _searchDocked) {
+    if (_searching.value || _searchDocked) {
       _searchFocusNode.requestFocus();
       _textController.selection = TextSelection(
         baseOffset: 0,
@@ -280,20 +265,33 @@ class ScaffoldState extends State<Scaffold>
     return true;
   }
 
+  bool get _inSheet => ScaffoldSurface.of(context).isModal;
+
+  void _syncLoading([AnimationStatus? _]) {
+    _loadingNotifier.value =
+        widget.isLoading && !_inSheet && (_cover?.isDismissed ?? true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final cover = sheetCoverOf(context);
+    if (!identical(cover, _cover)) {
+      _cover?.removeStatusListener(_syncLoading);
+      _cover = cover..addStatusListener(_syncLoading);
+    }
+    _syncLoading();
+  }
+
   @override
   void didUpdateWidget(Scaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.searchState != widget.searchState) {
-      final query = _appBarState.value?.query;
-      _appBarState.value = widget.searchState?.withQuery(query);
-      if (widget.searchState == null) {
-        _searchMotion.jumpTo(open: false);
-        _searchCovered.value = false;
-      }
+    if (oldWidget.searchState != null && widget.searchState == null) {
+      _searching.value = false;
+      _searchMotion.jumpTo(open: false);
+      _searchCovered.value = false;
     }
-    if (oldWidget.isLoading != widget.isLoading) {
-      _loadingNotifier.value = widget.isLoading;
-    }
+    _syncLoading();
     if (oldWidget.canSort && !widget.canSort) {
       _sorting = false;
     }
@@ -301,18 +299,18 @@ class ScaffoldState extends State<Scaffold>
 
   void _handleClearInput() {
     _textController.text = '';
-    _appBarState.value?.onSearch('');
+    widget.searchState?.onSearch('');
   }
 
   void handleExitSearching() {
-    if (!_isSearch) {
+    if (!_searching.value) {
       return;
     }
     final field = _measureInBar(_searchFieldKey);
     _searchOrigin.value = _searchOrigin.value?.withField(field);
     _handleClearInput();
     _searchFocusNode.unfocus();
-    _updateSearchState((state) => state?.withQuery(null));
+    _searching.value = false;
     _moveSearch(open: false);
     // The covered bar, search button included, returns with the next frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -338,146 +336,27 @@ class ScaffoldState extends State<Scaffold>
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleSearchShortcut);
-    _appBarState.dispose();
+    _searching.dispose();
     _textController.dispose();
     _searchFocusNode.dispose();
     _searchMotion.dispose();
     _searchOrigin.dispose();
     _searchCovered.dispose();
+    _cover?.removeStatusListener(_syncLoading);
     _loadingNotifier.dispose();
     super.dispose();
   }
 
-  Widget _buildDockedSearch(AppBarSearchState searchState) {
-    final colorScheme = context.colorScheme;
-    final glass = LiquidGlassScope.of(context);
-    const height = BottomInsetScope.dockedSearchHeight;
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    final field = ElasticPress(
-      child: GooPane(
-        child: SearchField(
-          height: height,
-          controller: _textController,
-          focusNode: _searchFocusNode,
-          onChanged: searchState.onSearch,
-        ),
-      ),
-    );
-    final cancel = TextFieldTapRegion(
-      child: TonalButtonTheme(
-        size: TonalButtonSize.docked,
-        child: _barButton(
-          IconButtonData(
-            glyph: Glyphs.close,
-            tooltip: UiLocalizations.of(context).cancel,
-            onPressed: _handleCancelDockedSearch,
-          ),
-        ),
-      ),
-    );
-    return Padding(
-      padding: const EdgeInsets.only(
-        left: BottomInsetScope.dockedSearchMargin,
-        right: BottomInsetScope.dockedSearchMargin,
-        bottom: BottomInsetScope.dockedSearchMargin,
-      ),
-      // A surface of its own, so the list runs under it, not a sheet-wide band.
-      child: SafeArea(
-        left: false,
-        top: false,
-        right: false,
-        child: GooSurface(
-          glass: glass ? LiquidGlassStyle.pill(colorScheme) : null,
-          color: SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme),
-          shadows: glass ? const [] : dockShadows(colorScheme),
-          child: ListenableBuilder(
-            listenable: Listenable.merge([_searchFocusNode, _textController]),
-            builder: (context, _) {
-              final active =
-                  _searchFocusNode.hasFocus || _textController.text.isNotEmpty;
-              // iOS 27 offers the cancel button while its bottom field is in
-              // use, drawn out of the field's end.
-              return TweenAnimationBuilder<double>(
-                tween: Tween(end: active ? 1 : 0),
-                duration: context.motionDuration(_searchSettleDuration),
-                curve: _searchCurve,
-                builder: (_, t, _) {
-                  final grown = math.max(t, 0.0);
-                  return SizedBox(
-                    height: height,
-                    child: Stack(
-                      children: [
-                        PositionedDirectional(
-                          top: 0,
-                          end: 0,
-                          width: height,
-                          height: height,
-                          child: ExcludeFocus(
-                            excluding: !active,
-                            child: ExcludeSemantics(
-                              excluding: !active,
-                              child: IgnorePointer(
-                                ignoring: !active,
-                                child: Transform(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  transform: Matrix4.translationValues(
-                                    (rtl ? -1 : 1) * height / 2 * (1 - t),
-                                    0,
-                                    0,
-                                  )..scaleByDouble(grown, grown, 1, 1),
-                                  child: Opacity(
-                                    opacity: _shownAt(t),
-                                    child: cancel,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        PositionedDirectional(
-                          top: 0,
-                          bottom: 0,
-                          start: 0,
-                          end: (height + _searchFieldGap) * grown,
-                          child: field,
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
+  VoidCallback? get _closeSheet => !widget.canClose
+      ? null
+      : SheetProvider.of(context)?.onClose ?? () => context.safeNestedPop();
 
-  VoidCallback get _closeSheet =>
-      SheetProvider.of(context)?.onClose ?? () => context.safeNestedPop();
-
-  Widget _buildPopButton({
-    required bool useCloseIcon,
-    required VoidCallback onPressed,
-  }) {
-    final localizations = UiLocalizations.of(context);
-    return AppBarActionButton(
-      data: useCloseIcon
-          ? IconButtonData(
-              glyph: Glyphs.close,
-              onPressed: onPressed,
-              tooltip: localizations.close,
-            )
-          : IconButtonData(
-              glyph: Glyphs.backFor(Theme.of(context).platform),
-              onPressed: onPressed,
-              tooltip: localizations.back,
-            ),
+  Widget? _buildLeading(_SheetPop? pop) {
+    final button = _buildLeadingButton(
+      context,
+      closeSheet: _closeSheet,
+      pop: pop,
     );
-  }
-
-  Widget? _buildLeading(VoidCallback? backAction, {required _SheetPop? pop}) {
-    final button = _buildLeadingButton(backAction, pop: pop);
     if (button == null) {
       return null;
     }
@@ -497,68 +376,6 @@ class ScaffoldState extends State<Scaffold>
           ),
         ),
       ),
-    );
-  }
-
-  Widget? _buildLeadingButton(
-    VoidCallback? backAction, {
-    required _SheetPop? pop,
-  }) {
-    if (pop != null) {
-      if (pop.atFoot) {
-        return null;
-      }
-      return _buildPopButton(
-        useCloseIcon: pop.useCloseIcon,
-        onPressed: pop.useCloseIcon
-            ? _closeSheet
-            : backAction ?? () => Navigator.of(context).pop(),
-      );
-    }
-    if (backAction != null) {
-      return _buildPopButton(
-        useCloseIcon: false,
-        onPressed: () {
-          if (!mounted) {
-            return;
-          }
-          backAction();
-        },
-      );
-    }
-    final route = ModalRoute.of(context);
-    if (route?.impliesAppBarDismissal != true) {
-      return null;
-    }
-    return _buildPopButton(
-      useCloseIcon: route is PageRoute && route.fullscreenDialog,
-      onPressed: () => Navigator.maybePop(context),
-    );
-  }
-
-  Widget _buildKeywords(List<ScaffoldKeyword> keywords) {
-    final caption = widget.keywordsCaption;
-    final strip = _KeywordStrip(keywords: keywords);
-    if (caption == null) {
-      return strip;
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
-      children: [
-        strip,
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: context.listInsets.margin),
-          child: DefaultTextStyle.merge(
-            style: AppTextStyle.caption1
-                .of(context)
-                .copyWith(color: context.colorScheme.onSurfaceVariant),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            child: caption,
-          ),
-        ),
-      ],
     );
   }
 
@@ -598,7 +415,7 @@ class ScaffoldState extends State<Scaffold>
               ),
             ),
           ),
-      ], edge: AppBarActionEdge.container);
+      ]);
     }
     final lead = hasSearch && !form.hasDockedSearch
         ? IconButtonData(
@@ -611,6 +428,7 @@ class ScaffoldState extends State<Scaffold>
     final selection = _SelectionButtons(widget.selectionActions);
     final atFoot = form.pop?.atFoot == true;
     final fold = _foldBarActions(
+      context,
       hasLead: lead != null,
       primary: primaryAction,
       icons: [
@@ -624,8 +442,29 @@ class ScaffoldState extends State<Scaffold>
       menuItems: widget.menuItems,
     );
     final shown = [?lead, ...fold.shown];
-    final grouped = shown.length > 1 ? shown.take(_maxGroupedActions) : null;
+    final busySlot = _markBusy(
+      shown,
+      loading: widget.isLoading && _inSheet && !atFoot,
+      lastIsButton:
+          widgets.isEmpty && selection.slots + fold.overflow.length == 0,
+    );
+    final separateSearch =
+        lead != null &&
+        (shown.length == 1 ||
+            (shown.length > _maxGroupedActions && fold.overflow.isNotEmpty));
+    final buttons = separateSearch ? shown.skip(1) : shown;
+    final grouped = buttons.length > 1
+        ? buttons.take(_maxGroupedActions)
+        : null;
     final actions = [
+      if (separateSearch)
+        _barButton(
+          lead,
+          icon: _SearchGlyph(
+            motion: _searchMotion,
+            child: GlyphIcon(lead.glyph),
+          ),
+        ),
       if (grouped != null)
         TonalButtonGroup(
           children: [
@@ -636,46 +475,38 @@ class ScaffoldState extends State<Scaffold>
                       motion: _searchMotion,
                       child: AppBarActionButton(data: data),
                     )
-                  : AppBarActionButton(data: data),
+                  : AppBarActionButton(data: data, icon: data.dotted),
           ],
         ),
-      for (final data in shown.skip(grouped?.length ?? 0))
-        _barButton(
-          data,
-          icon: identical(data, lead)
-              ? _SearchGlyph(
-                  motion: _searchMotion,
-                  child: GlyphIcon(data.glyph),
-                )
-              : null,
-        ),
+      for (final data in buttons.skip(grouped?.length ?? 0)) _barButton(data),
       ...selection.build(),
       for (final action in widgets) ElasticPress(child: action),
       if (fold.overflow.isNotEmpty)
         ElasticPress(child: _OverflowMenuButton(items: fold.overflow)),
+      if (busySlot) const _BusySlot(),
     ];
     if (lead != null) {
+      final groupedSearch = grouped != null && !separateSearch;
       actions.first = KeyedSubtree(
         key: _searchButtonKey,
         child: _SearchSwell(
           motion: _searchMotion,
-          width: (grouped?.length ?? 1) * TonalButtonSize.bar.button,
-          slotWidth: grouped == null ? 0 : TonalButtonSize.bar.button,
-          droplet: grouped == null ? _searchOrigin : null,
+          width:
+              (groupedSearch ? grouped.length : 1) * TonalButtonSize.bar.button,
+          slotWidth: groupedSearch ? TonalButtonSize.bar.button : 0,
+          droplet: groupedSearch ? null : _searchOrigin,
           liftOf: (frame) => frame.glassLift + frame.groupSwell,
           child: actions.first,
         ),
       );
     }
-    return genActions([
-      for (final action in widget.statusActions) ElasticPress(child: action),
-      ...actions,
-    ], edge: AppBarActionEdge.container);
+    return genActions([...widget.statusActions, ...actions]);
   }
 
   Widget _buildBarSearch({required bool fills}) {
     final selection = _SelectionButtons(widget.selectionActions);
     final fold = _foldBarActions(
+      context,
       hasLead: fills,
       icons: widget.searchActions,
       widgetCount: selection.slots,
@@ -694,7 +525,7 @@ class ScaffoldState extends State<Scaffold>
       opacity: _searchOverBar,
       origin: _searchOrigin,
       fieldKey: _searchFieldKey,
-      searching: _isSearch,
+      searching: _searching.value,
       actions: actions,
       actionsWidth:
           buttonCount * TonalButtonSize.bar.button +
@@ -721,28 +552,8 @@ class ScaffoldState extends State<Scaffold>
           autofocus: true,
           controller: _textController,
           focusNode: _searchFocusNode,
-          onChanged: (value) => _appBarState.value?.onSearch(value),
+          onChanged: (value) => widget.searchState?.onSearch(value),
         ),
-      ),
-    );
-  }
-
-  Widget _buildFootActions(IconButtonData confirmation) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      child: AlertActions(
-        actions: [
-          TextButton(
-            onPressed: _closeSheet,
-            child: Text(UiLocalizations.of(context).cancel),
-          ),
-          TextButton(
-            onPressed: confirmation.isLoading ? null : confirmation.onPressed,
-            child: confirmation.isLoading
-                ? ActivityIndicator(size: TonalButtonSize.bar.icon)
-                : Text(confirmation.tooltip!),
-          ),
-        ],
       ),
     );
   }
@@ -757,7 +568,7 @@ class ScaffoldState extends State<Scaffold>
           appBar,
           if (barSearch)
             Positioned.fill(child: _buildBarSearch(fills: _searchFillsBar)),
-          if (_isSearch || _sorting)
+          if (_searching.value || _sorting)
             BackLayerScope(
               onBack: _handleExitAppBarLayer,
               child: const SizedBox.shrink(),
@@ -767,7 +578,7 @@ class ScaffoldState extends State<Scaffold>
     );
   }
 
-  PreferredSizeWidget _buildAppBar(VoidCallback? backAction, _SheetForm form) {
+  PreferredSizeWidget _buildAppBar(_SheetForm form) {
     final isCompact = form.isCompact;
     final isMobileView = ViewScope.isMobileOf(context);
     final pushed =
@@ -775,27 +586,24 @@ class ScaffoldState extends State<Scaffold>
         isMobileView &&
         ModalRoute.of(context)?.impliesAppBarDismissal == true;
     final compactTitle = isCompact || pushed;
-    final titleEndInset = appBarActionInset(
-      context,
-      isCompactBar(context, isMobileView),
-    );
+    final titleEndInset = appBarActionInset(context, isCompactBar(context));
     // Under a sheet the bar drops its actions, so none reads as the sheet's.
     final uncovered = ReverseAnimation(sheetCoverOf(context));
     return ScaffoldBar(
       isCompact: isCompact,
       backgroundColor: widget.backgroundColor,
       loading: _loadingNotifier,
-      listenable: Listenable.merge([_appBarState, _searchCovered]),
+      listenable: Listenable.merge([_searching, _searchCovered]),
       builder: (_) {
-        final searchState = _appBarState.value;
-        final leading = _buildLeading(backAction, pop: form.pop);
+        final searchState = widget.searchState;
+        final leading = _buildLeading(form.pop);
         final barSearch = searchState != null && !form.hasDockedSearch;
         final covered = barSearch && _searchCovered.value;
         final hidesBar = covered && _searchFillsBar;
         Widget underSearch(Widget child, Animation<double> opacity) => barSearch
             ? _UnderBarSearch(
                 opacity: opacity,
-                searching: _isSearch,
+                searching: _searching.value,
                 child: child,
               )
             : child;
@@ -868,20 +676,19 @@ class ScaffoldState extends State<Scaffold>
   @override
   Widget build(BuildContext context) {
     assert(widget.title != null || widget.titleWidget != null);
-    final backAction = widget.backAction;
     final form = _SheetForm.of(
       context,
       searchState: widget.searchState,
       searchInBar: widget.searchInBar,
       hasConfirmationAction: widget.confirmationAction != null,
     );
-    _searchFillsBar = isCompactBar(context, ViewScope.isMobileOf(context));
+    _searchFillsBar = isCompactBar(context);
     _searchDocked = form.hasDockedSearch;
     final keywords = widget.keywords;
     final header = widget.header;
     final docked = form.dockedSearch;
     return PrismScaffold(
-      bar: _buildAppBar(backAction, form),
+      bar: _buildAppBar(form),
       body: SortModeScope(sorting: _sorting, child: widget.body),
       headerListenable: keywords,
       headerBuilder: header != null
@@ -892,13 +699,26 @@ class ScaffoldState extends State<Scaffold>
                 ? null
                 : Padding(
                     padding: const EdgeInsets.only(top: 4, bottom: 16),
-                    child: _buildKeywords(keywords.value),
+                    child: _KeywordStrip(keywords: keywords.value),
                   ),
-      foot: docked == null ? null : _buildDockedSearch(docked),
+      foot: docked == null
+          ? null
+          : _buildDockedSearch(
+              context,
+              searchState: docked,
+              controller: _textController,
+              focusNode: _searchFocusNode,
+              onCancel: _handleCancelDockedSearch,
+            ),
       footHidden: _sorting,
       footInset: BottomInsetScope.dockedSearchInset,
       footActions: form.pop?.atFoot == true
-          ? _buildFootActions(widget.confirmationAction!)
+          ? _buildFootActions(
+              context,
+              confirmation: widget.confirmationAction!,
+              loading: widget.isLoading,
+              onCancel: _closeSheet,
+            )
           : null,
       backgroundColor: widget.backgroundColor,
       resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,

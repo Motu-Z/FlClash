@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
 import 'package:fl_clash/common/release_asset.dart';
 import 'package:path/path.dart' as p;
@@ -8,8 +9,10 @@ import 'package:test/test.dart';
 
 import '../../tool/package.dart' as package;
 import '../../tool/src/package/context.dart';
-import '../../tool/src/package/linux.dart';
+import '../../tool/src/package/ios.dart';
+import '../../tool/src/package/macos.dart';
 import '../../tool/src/package/manifest.dart';
+import '../../tool/src/package/requirements.dart';
 import '../../tool/src/package/steps.dart';
 import '../../tool/src/package/tools.dart';
 import '../../tool/src/package/version.dart';
@@ -19,16 +22,16 @@ PackageContext _context(
   ReleaseOs os, {
   ReleaseArch arch = ReleaseArch.amd64,
   String output = 'dist',
+  String? root,
 }) {
   return PackageContext(
-    root: Directory.current.path,
+    root: root ?? Directory.current.path,
     os: os,
     arch: arch,
-    line: ReleaseLine.rs,
     version: '0.9.4-pre.2',
     channel: 'pre',
     commit: '394f5bb82a524db3838aa441a8a348d038666ad7',
-    pubspecVersion: '0.9.4+2026111612',
+    installedVersion: '0.9.4+2026111612',
     description: 'A proxy client.',
     outputDirectory: output,
   );
@@ -102,54 +105,98 @@ void main() {
     expect(package.buildDefines(env: 'pre'), {'APP_ENV': 'pre'});
   });
 
-  test('refuses to package while a native build hook is skipped', () {
-    const pubspec = '''
-hooks:
-  user_defines:
-    setup:
-      build_assets: false
-    rust_api:
-      build_assets: true
-''';
-
-    expect(package.packagesNotBuildingAssets(pubspec), ['setup']);
-    expect(package.packagesNotBuildingAssets('name: x\n'), isEmpty);
+  test('refuses to package while a skip variable is set', () {
+    package.refuseSkipVariables(const {'PATH': '/bin'});
+    for (final name in [
+      'CARGO_FLCLASH_SKIP_CORE',
+      'CARGO_FLCLASH_SKIP_BRIDGE',
+    ]) {
+      expect(
+        () => package.refuseSkipVariables({name: '1'}),
+        throwsA(
+          isA<PackageError>().having(
+            (error) => error.message,
+            'message',
+            contains(name),
+          ),
+        ),
+      );
+    }
   });
 
   test('packages every format of a platform by default', () {
     expect(package.defaultTargets, {
       ReleaseOs.android: ['apk'],
+      ReleaseOs.ios: ['ipa'],
       ReleaseOs.linux: ['deb', 'appimage', 'rpm'],
       ReleaseOs.macos: ['dmg'],
+      ReleaseOs.ohos: ['hap'],
       ReleaseOs.windows: ['exe', 'zip'],
     });
   });
 
-  test('a desktop build takes the host arch, another only as a dry run', () {
+  test('Linux and Windows build only the host arch outside a dry run', () {
+    ReleaseArch arch(
+      List<ReleaseArch> requested, {
+      ReleaseOs os = ReleaseOs.linux,
+      ReleaseArch? host = ReleaseArch.arm64,
+      bool dryRun = false,
+    }) => package.desktopArch(requested, os: os, host: host, dryRun: dryRun);
+
+    expect(arch(const []), ReleaseArch.arm64);
     expect(
-      package.desktopArch(const [], host: ReleaseArch.arm64, dryRun: false),
-      ReleaseArch.arm64,
-    );
-    expect(
-      package.desktopArch(const [ReleaseArch.amd64], host: null, dryRun: true),
+      arch(const [ReleaseArch.amd64], host: null, dryRun: true),
       ReleaseArch.amd64,
     );
+    for (final os in [ReleaseOs.linux, ReleaseOs.windows]) {
+      expect(
+        () => arch(const [ReleaseArch.amd64], os: os),
+        throwsA(isA<PackageError>()),
+      );
+    }
     expect(
-      () => package.desktopArch(
-        const [ReleaseArch.amd64],
+      () => arch(const [ReleaseArch.armv7], dryRun: true),
+      throwsA(isA<PackageError>()),
+    );
+  });
+
+  test('a Mac builds the bundle for either arch', () {
+    for (final (requested, slice) in [
+      (ReleaseArch.amd64, 'x86_64'),
+      (ReleaseArch.arm64, 'arm64'),
+    ]) {
+      final arch = package.desktopArch(
+        [requested],
+        os: ReleaseOs.macos,
         host: ReleaseArch.arm64,
         dryRun: false,
-      ),
-      throwsA(isA<PackageError>()),
-    );
-    expect(
-      () => package.desktopArch(
-        const [ReleaseArch.armv7],
-        host: ReleaseArch.arm64,
-        dryRun: true,
-      ),
-      throwsA(isA<PackageError>()),
-    );
+      );
+      final steps = package.planBuild(
+        _context(ReleaseOs.macos, arch: arch),
+        env: 'pre',
+        androidArches: const [],
+        verbose: false,
+      );
+
+      expect(steps.whereType<Command>().single.environment, {
+        'FLUTTER_XCODE_ARCHS': slice,
+        'FLUTTER_MACOS_ARM64_ONLY': 'false',
+      });
+      expect(
+        steps.map((step) => step.describe()),
+        contains('# check that the app and the programs in it are $slice'),
+      );
+    }
+  });
+
+  test('refuses a macOS binary that is not exactly the packaged slice', () {
+    checkMacosSlice('FlClashCore', 'x86_64\n', 'x86_64');
+    for (final archs in ['arm64\n', 'x86_64 arm64\n']) {
+      expect(
+        () => checkMacosSlice('FlClashCore', archs, 'x86_64'),
+        throwsA(isA<PackageError>()),
+      );
+    }
   });
 
   test('downloads the appimagetool build matching the host', () {
@@ -157,18 +204,25 @@ hooks:
     expect(appImageToolArch(ReleaseArch.amd64), 'x86_64');
   });
 
-  test('passes appimagetool the architecture under its own name', () {
-    expect(
-      appImageArch(_context(ReleaseOs.linux, arch: ReleaseArch.arm64)),
-      'arm_aarch64',
-    );
-    expect(appImageArch(_context(ReleaseOs.linux)), 'x86_64');
+  test('packages only a tag the release workflow publishes', () {
+    for (final tag in ['v0.9.6', 'v0.9.6-pre.1', 'v0.9.6-pre.1+2']) {
+      expect(checkReleaseTag(tag), tag);
+    }
+    for (final tag in [
+      'v0.9.5-rs.1',
+      'v0.9.5-rs.1+2',
+      '0.9.6',
+      'v0.9.6+1',
+      'v0.9.6-beta',
+    ]) {
+      expect(() => checkReleaseTag(tag), throwsA(isA<PackageError>()));
+    }
   });
 
-  test('the line follows the core build_config.yaml builds', () {
-    expect(releaseLineOf('concord_dir: concord\n'), ReleaseLine.rs);
-    expect(releaseLineOf('core_dir: core\n'), ReleaseLine.dev);
-    expect(() => releaseLineOf('x: 1\n'), throwsA(isA<PackageError>()));
+  test('records the version of the tag it packages', () {
+    final build = pubspecVersionOf('.').split('+').last;
+    expect(installedVersionOf('.', tag: 'v99.1.2-pre.3+1'), '99.1.2+$build');
+    expect(installedVersionOf('.'), pubspecVersionOf('.'));
   });
 
   test('plans every target under its release name', () {
@@ -214,7 +268,51 @@ hooks:
       'FlClash-0.9.4-pre.2-android-amd64.apk '
       'FlClash-0.9.4-pre.2-android-universal.apk',
     );
+    expect(
+      names(ReleaseOs.ios, ['ipa'], arch: ReleaseArch.arm64),
+      'FlClash-0.9.4-pre.2-ios-arm64.ipa',
+    );
+    expect(
+      names(ReleaseOs.ohos, ['hap'], arch: ReleaseArch.arm64),
+      'FlClash-0.9.4-pre.2-ohos-arm64.hap',
+    );
     expect(() => names(ReleaseOs.macos, ['deb']), throwsA(isA<PackageError>()));
+  });
+
+  test('signs each program of the ipa with what the VPN needs', () {
+    for (final source in iosEntitlements.values) {
+      final entitlements = expandEntitlements(
+        File(source).readAsStringSync(),
+        appGroup: 'group.test',
+      );
+
+      expect(entitlements, contains('<string>group.test</string>'));
+      expect(entitlements, contains('packet-tunnel-provider'));
+    }
+    expect(
+      () => expandEntitlements(r'$(TEAM)', appGroup: 'group.test'),
+      throwsA(isA<PackageError>()),
+    );
+  });
+
+  test('tells the HarmonyOS port and the tools it lacks from its doctor', () {
+    String doctor(String mark, String line) =>
+        '[✓] Flutter (Channel stable)\n    • Engine\n\n'
+        '[$mark] HarmonyOS toolchain - develop for HarmonyOS devices\n'
+        '    $line\n\n[✗] Android toolchain\n    ✗ No Android SDK\n';
+
+    expect(
+      harmonyToolsMissing(doctor('✓', '• Ohpm version 6'), flutter: 'port'),
+      isNull,
+    );
+    expect(
+      harmonyToolsMissing(doctor('✗', '✗ Ohpm is missing'), flutter: 'port'),
+      allOf(contains('Ohpm is missing'), isNot(contains('Android'))),
+    );
+    expect(
+      harmonyToolsMissing('[✓] Flutter (Channel stable)\n', flutter: null),
+      contains('FLUTTER_OHOS'),
+    );
   });
 
   group('Inno Setup script', () {
@@ -290,84 +388,34 @@ hooks:
     });
   });
 
-  test('points absolute RUNPATH entries at the library directory', () {
-    expect(
-      sanitizeRpath(r'/home/runner/lib:$ORIGIN/x:/usr/lib'),
-      r'$ORIGIN:$ORIGIN/x',
+  test('the Windows zip brings a portable folder without data', () async {
+    final root = Directory.systemTemp.createTempSync('package_zip');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final context = _context(
+      ReleaseOs.windows,
+      root: root.path,
+      output: root.path,
     );
-    expect(sanitizeRpath(r'$ORIGIN'), r'$ORIGIN');
-  });
+    for (final path in [
+      p.join(windowsBundlePath(context), 'FlClash.exe'),
+      p.join(windowsBundlePath(context), 'data', 'app.so'),
+      context.path('windows/packaging/zip/README.txt'),
+    ]) {
+      File(path)
+        ..createSync(recursive: true)
+        ..writeAsStringSync(path);
+    }
 
-  test(
-    'the AppImage leaves the C++ runtime and graphics stack to the host',
-    () {
-      const ldd = '''
-	linux-vdso.so.1 (0x0000ffff)
-	libkeybinder-3.0.so.0 => /lib/aarch64-linux-gnu/libkeybinder-3.0.so.0 (0x1)
-	libstdc++.so.6 => /lib/aarch64-linux-gnu/libstdc++.so.6 (0x2)
-	libEGL.so.1 => /lib/aarch64-linux-gnu/libEGL.so.1 (0x3)
-	/lib/ld-linux-aarch64.so.1 (0x4)
-''';
+    final plan = planZip(context);
+    for (final step in plan.steps) {
+      await step.run();
+    }
 
-      expect(bundledLibraries(ldd), {
-        '/lib/aarch64-linux-gnu/libkeybinder-3.0.so.0',
-      });
-    },
-  );
-
-  test('the AppImage passes launch arguments on and keeps LD_LIBRARY_PATH', () {
-    final appRun = appImageAppRun('FlClash');
-
-    expect(appRun, contains('exec ./FlClash "\$@"'));
+    final zip = File(context.outputPath(plan.artifacts.single.name));
+    final entries = ZipDecoder().decodeBytes(zip.readAsBytesSync());
     expect(
-      appRun,
-      contains(
-        'export LD_LIBRARY_PATH="\$PWD/usr/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"',
-      ),
-    );
-  });
-
-  test('the rpm spec keeps the Core bytes and names the arch', () {
-    final context = _context(ReleaseOs.linux, arch: ReleaseArch.arm64);
-    final spec = rpmSpec(context, context.makeConfig('rpm'));
-
-    expect(
-      spec,
-      startsWith(
-        '%global debug_package %{nil}\n%global __os_install_post %{nil}\n\n',
-      ),
-    );
-    expect(spec, contains('\nRelease: 2026111612%{?dist}\n'));
-    expect(spec, contains('\nBuildArch: aarch64'));
-    expect(spec, contains('\n%postun\nupdate-mime-database'));
-  });
-
-  test('the deb postrm removes the launcher link even when it is gone', () {
-    final context = _context(ReleaseOs.linux);
-    final binary = context.linuxBinaryName;
-    final files = debFiles(context, context.makeConfig('deb'));
-
-    expect(
-      files['DEBIAN/postinst'],
-      contains('\nln -s /opt/$binary/$binary /usr/bin/$binary\n'),
-    );
-    final postrm = files['DEBIAN/postrm']!;
-    expect(postrm, contains('\nrm -f /usr/bin/$binary\n'));
-    expect(postrm, isNot(contains('\nrm /usr/bin/')));
-    expect(postrm, endsWith('\nexit 0'));
-  });
-
-  test('desktop entries name the GTK application id as their window class', () {
-    final context = _context(ReleaseOs.linux);
-    final wmClass = 'StartupWMClass=${context.linuxApplicationId}';
-
-    expect(
-      rpmDesktopEntry(context, context.makeConfig('rpm')),
-      contains(wmClass),
-    );
-    expect(
-      appImageDesktopEntry(context, context.makeConfig('appimage')),
-      contains(wmClass),
+      entries.where((entry) => entry.isFile).map((entry) => entry.name),
+      unorderedEquals(['FlClash.exe', 'data/app.so', 'portable/README.txt']),
     );
   });
 
@@ -382,18 +430,17 @@ hooks:
       ReleaseOs os,
       ReleaseArch arch,
       String extension, {
-      ReleaseLine line = ReleaseLine.rs,
+      String version = '0.9.4',
     }) {
       Directory(directory).createSync(recursive: true);
       final context = PackageContext(
         root: Directory.current.path,
         os: os,
         arch: arch,
-        line: line,
-        version: '0.9.4',
+        version: version,
         channel: 'stable',
         commit: 'c' * 40,
-        pubspecVersion: '0.9.4+1',
+        installedVersion: '0.9.4+1',
         description: '',
         outputDirectory: directory,
       );
@@ -426,7 +473,6 @@ hooks:
           'name': 'FlClash-0.9.4-linux-amd64.deb',
           'sha256': entry.sha256,
           'size': entry.name.length,
-          'line': 'rs',
           'version': '0.9.4',
           'channel': 'stable',
           'os': 'linux',
@@ -483,18 +529,26 @@ hooks:
       );
     });
 
-    test('keeps one line and version per manifest', () async {
+    test('keeps one version per manifest', () async {
       final dir = p.join(temp.path, 'a');
-      final rs = await artifact(dir, ReleaseOs.linux, ReleaseArch.amd64, 'deb');
-      final dev = await artifact(
+      final deb = await artifact(
+        dir,
+        ReleaseOs.linux,
+        ReleaseArch.amd64,
+        'deb',
+      );
+      final rpm = await artifact(
         dir,
         ReleaseOs.linux,
         ReleaseArch.amd64,
         'rpm',
-        line: ReleaseLine.dev,
+        version: '0.9.5',
       );
 
-      expect(() => writeManifest(dir, [rs, dev]), throwsA(isA<PackageError>()));
+      expect(
+        () => writeManifest(dir, [deb, rpm]),
+        throwsA(isA<PackageError>()),
+      );
     });
   });
 }

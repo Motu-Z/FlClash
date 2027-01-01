@@ -53,7 +53,6 @@ String resolveAppRuleTarget({
 
 Rule buildAppProxyRule({
   int? existingId,
-  String? existingOrder,
   required String executablePath,
   required AppProxyMode mode,
   String? proxyGroup,
@@ -79,7 +78,6 @@ Rule buildAppProxyRule({
     content: cleanedPath,
     ruleTarget: selection.target,
     customExit: selection.customExit,
-    order: existingOrder,
   );
 }
 
@@ -103,7 +101,6 @@ Rule buildAppProxyRule({
   final duplicateIds = [for (final rule in matching.skip(1)) rule.id];
   final updatedRule = buildAppProxyRule(
     existingId: primary?.id,
-    existingOrder: primary?.order,
     executablePath: executablePath,
     mode: mode,
     proxyGroup: proxyGroup,

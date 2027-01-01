@@ -5,7 +5,7 @@ import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/providers.dart';
-import 'package:fl_clash/views/config/on_demand.dart';
+import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/config/override.dart';
 import 'package:fl_clash/views/config/user_agents.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -46,6 +46,33 @@ class DelayTestTimeoutItem extends ConsumerWidget {
       onChanged: (ref, value) => ref
           .read(appSettingProvider.notifier)
           .update((state) => state.copyWith(delayTestTimeout: value)),
+    );
+  }
+}
+
+class FindProcessItem extends ConsumerWidget {
+  const FindProcessItem({super.key});
+
+  @override
+  Widget build(BuildContext context, ref) {
+    final forced = ref.watch(
+      appSettingProvider.select((state) => state.trafficStatistics),
+    );
+    return ConfigToggleItem(
+      title: (l) => l.alwaysFindProcess,
+      enabled: !forced,
+      selector: patchClashConfigProvider.select(
+        (state) => forced || state.findProcessMode == FindProcessMode.always,
+      ),
+      onChanged: (ref, value) => ref
+          .read(patchClashConfigProvider.notifier)
+          .update(
+            (state) => state.copyWith(
+              findProcessMode: value
+                  ? FindProcessMode.always
+                  : FindProcessMode.strict,
+            ),
+          ),
     );
   }
 }
@@ -154,6 +181,7 @@ class AuthenticationAccountItem extends ConsumerWidget {
     return ConfigTextItem(
       title: (l) => l.account,
       maxLength: TextInputLimits.userName,
+      keyboardType: TextInputType.url,
       selector: networkSettingProvider.select(
         (state) => state.authentication.username,
       ),
@@ -175,6 +203,7 @@ class AuthenticationPasswordItem extends ConsumerWidget {
     return ConfigTextItem(
       title: (l) => l.password,
       maxLength: TextInputLimits.password,
+      keyboardType: TextInputType.url,
       selector: networkSettingProvider.select(
         (state) => state.authentication.password,
       ),
@@ -194,6 +223,7 @@ class ExternalControllerSecretItem extends ConsumerWidget {
     return ConfigTextItem(
       title: (l) => l.externalControllerSecret,
       maxLength: TextInputLimits.password,
+      keyboardType: TextInputType.url,
       selector: patchClashConfigProvider.select((state) => state.secret),
       normalize: (value) => value.trim(),
       onChanged: (ref, value) => ref
@@ -234,34 +264,43 @@ ConfigToggleItem _appSettingToggle({
 class GeneralView extends ConsumerWidget {
   const GeneralView({super.key});
 
-  List<Widget> _startupItems(AppLocalizations appLocalizations) {
+  List<Widget> _startupItems(
+    AppLocalizations appLocalizations,
+    Set<HostFeature> features, {
+    required bool canAutoLaunch,
+  }) {
     return [
-      if (system.isDesktop) ...[
+      if (canAutoLaunch && system.isDesktop)
+        ConfigToggleItem(
+          title: (l) => l.autoLaunch,
+          selector: startsAtLoginProvider,
+          onChanged: (ref, value) => globalState.safeRun(
+            () => ref.read(startsAtLoginProvider.notifier).set(value),
+          ),
+        )
+      else if (canAutoLaunch)
         _appSettingToggle(
           title: (l) => l.autoLaunch,
           select: (state) => state.autoLaunch,
           update: (state, value) => state.copyWith(autoLaunch: value),
         ),
+      if (system.isDesktop)
         _appSettingToggle(
           title: (l) => l.silentLaunch,
           select: (state) => state.silentLaunch,
           update: (state, value) => state.copyWith(silentLaunch: value),
         ),
-      ],
       _appSettingToggle(
         title: (l) => l.autoRun,
         select: (state) => state.autoRun,
         update: (state, value) => state.copyWith(autoRun: value),
       ),
-      ListItem.open(
-        title: Text(appLocalizations.onDemand),
-        widget: const OnDemandView(),
-      ),
-      _appSettingToggle(
-        title: (l) => l.minimizeOnExit,
-        select: (state) => state.minimizeOnExit,
-        update: (state, value) => state.copyWith(minimizeOnExit: value),
-      ),
+      if (features.contains(HostFeature.minimizeOnExit))
+        _appSettingToggle(
+          title: (l) => l.minimizeOnExit,
+          select: (state) => state.minimizeOnExit,
+          update: (state, value) => state.copyWith(minimizeOnExit: value),
+        ),
       if (system.isAndroid) ...[
         _appSettingToggle(
           title: (l) => l.exclude,
@@ -293,15 +332,21 @@ class GeneralView extends ConsumerWidget {
         title: (l) => l.externalController,
         select: (state) =>
             state.externalController == ExternalControllerStatus.open,
-        update: (state, value) => state
-            .copyWith(
-              externalController: value
-                  ? ExternalControllerStatus.open
-                  : ExternalControllerStatus.close,
-            )
-            .ensureControllerSecret(),
+        update: (state, value) => state.copyWith(
+          externalController: value
+              ? ExternalControllerStatus.open
+              : ExternalControllerStatus.close,
+        ),
       ),
-      if (externalController) const ExternalControllerSecretItem(),
+      if (externalController) ...[
+        const ExternalControllerSecretItem(),
+        _clashToggle(
+          title: (l) => l.externalControllerCors,
+          select: (state) => state.externalControllerCors,
+          update: (state, value) =>
+              state.copyWith(externalControllerCors: value),
+        ),
+      ],
       const AuthenticationItem(),
       if (authentication) ...const [
         AuthenticationAccountItem(),
@@ -310,18 +355,15 @@ class GeneralView extends ConsumerWidget {
     ];
   }
 
-  List<Widget> _connectionItems() {
+  List<Widget> _connectionItems(Set<HostFeature> features) {
     return [
       const DelayTestTimeoutItem(),
-      _clashToggle(
-        title: (l) => l.alwaysFindProcess,
-        select: (state) => state.findProcessMode == FindProcessMode.always,
-        update: (state, value) => state.copyWith(
-          findProcessMode: value
-              ? FindProcessMode.always
-              : FindProcessMode.strict,
-        ),
+      _appSettingToggle(
+        title: (l) => l.trafficUsage,
+        select: (state) => state.trafficStatistics,
+        update: (state, value) => state.copyWith(trafficStatistics: value),
       ),
+      if (features.contains(HostFeature.processRules)) const FindProcessItem(),
       _appSettingToggle(
         title: (l) => l.autoCloseConnections,
         select: (state) => state.closeConnections,
@@ -375,6 +417,11 @@ class GeneralView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, ref) {
     final appLocalizations = context.appLocalizations;
+    final features = ref.watch(hostFeaturesProvider);
+    // Login items need macOS 13.
+    final canAutoLaunch = system.isMacOS
+        ? ref.watch(versionProvider) >= 13
+        : system.isDesktop || system.isAndroid;
     final authentication = ref.watch(
       networkSettingProvider.select((state) => state.authentication.enable),
     );
@@ -385,15 +432,15 @@ class GeneralView extends ConsumerWidget {
     );
     return BaseScaffold(
       title: appLocalizations.general,
-      body: ListView(
-        padding: context.listInsets.page().copyWith(
-          top: context.sectionsTopPadding,
-          bottom: 16 + context.bottomInset,
-        ),
+      body: SectionsView(
         children: [
           generateSection(
             title: appLocalizations.startupAndBackground,
-            items: _startupItems(appLocalizations),
+            items: _startupItems(
+              appLocalizations,
+              features,
+              canAutoLaunch: canAutoLaunch,
+            ),
             footer: appLocalizations.autoRunDesc,
           ),
           generateSection(
@@ -407,21 +454,24 @@ class GeneralView extends ConsumerWidget {
               authentication: authentication,
               externalController: externalController,
             ),
-            footer: appLocalizations.externalControllerDesc,
+            footer: [
+              appLocalizations.externalControllerDesc,
+              if (externalController)
+                appLocalizations.externalControllerCorsDesc,
+            ].join('\n'),
           ),
           generateSection(
             title: appLocalizations.connection,
-            items: _connectionItems(),
+            items: _connectionItems(features),
           ),
           OverrideSection(
-            title: appLocalizations.core,
+            title: appLocalizations.generalOverrideTitle,
             spec: _generalOverrideSpec,
             items: _coreItems(),
           ),
           generateSection(
             title: appLocalizations.logsAndDiagnostics,
             items: _logItems(),
-            footer: appLocalizations.logcatDesc,
             last: true,
           ),
         ],

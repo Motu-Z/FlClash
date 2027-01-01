@@ -1,31 +1,52 @@
 import 'package:fl_clash/common/cidr.dart';
-import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('cuts a block out of a range as the fewest covering blocks', () {
-    expect(subtractCidrs(['0.0.0.0/0'], ['10.0.0.0/8']), [
-      '0.0.0.0/5',
-      '8.0.0.0/7',
-      '11.0.0.0/8',
-      '12.0.0.0/6',
-      '16.0.0.0/4',
-      '32.0.0.0/3',
-      '64.0.0.0/2',
-      '128.0.0.0/1',
-    ]);
+  test('a VPN subnet needs room for the interface and the next DNS host', () {
+    for (final text in [
+      '10.0.0.0/24',
+      '10.0.0.2/30',
+      '10.0.0.3/30',
+      '10.0.0.0/31',
+      '10.0.0.1/32',
+      'fd11::3/126',
+      'fd11::1/128',
+    ]) {
+      expect(
+        vpnAddressError(text, ipv6: text.contains(':')),
+        VpnAddressError.noRoom,
+        reason: text,
+      );
+    }
+    expect(vpnAddressError('fd11::2/127', ipv6: true), isNull);
   });
 
-  test('a family without an included block counts as whole on request', () {
-    expect(
-      subtractCidrs(['10.0.0.0/8'], ['10.1.0.0/16']),
-      isNot(contains('::/0')),
-    );
-    expect(subtractCidrs(['10.0.0.0/8'], const [], wholeWhenEmpty: true), [
-      '10.0.0.0/8',
-      '::/0',
-    ]);
-  });
+  test(
+    'VPN inputs accept blank and reject wrong families and malformed CIDRs',
+    () {
+      VpnAddressError? error(String text, bool ipv6) =>
+          vpnAddressError(text, ipv6: ipv6);
+      expect(error('', false), isNull);
+      expect(error('198.19.0.8/16', false), isNull);
+      expect(error('fd12::ffff/96', true), isNull);
+      for (final text in [
+        'localhost/24',
+        '10.0.0.1/33',
+        '127.0.0.1/8',
+        'fd11::1/24',
+      ]) {
+        expect(error(text, false), VpnAddressError.invalid, reason: text);
+      }
+      for (final text in [
+        'fd11::1/129',
+        '::/126',
+        '::ffff:10.0.0.1/120',
+        '10.0.0.1/24',
+      ]) {
+        expect(error(text, true), VpnAddressError.invalid, reason: text);
+      }
+    },
+  );
 
   test('a CIDR is read as strictly as the core reads a prefix', () {
     for (final value in [
@@ -49,66 +70,5 @@ void main() {
     ]) {
       expect(isCidr(value), isFalse, reason: value);
     }
-  });
-
-  test('merges overlapping blocks and ignores what does not parse', () {
-    expect(subtractCidrs(['10.0.0.0/8', 'bad', '10.1.0.0/16'], const []), [
-      '10.0.0.0/8',
-    ]);
-  });
-
-  test('bypassing private ranges covers exactly the rest of both families', () {
-    final routes = subtractCidrs(
-      const [],
-      privateRouteAddress,
-      wholeWhenEmpty: true,
-    );
-
-    expect(routes, hasLength(82));
-    expect(subtractCidrs(privateRouteAddress, routes), privateRouteAddress);
-    expect(
-      subtractCidrs(
-        const ['0.0.0.0/0', '::/0'],
-        [...routes, ...privateRouteAddress],
-      ),
-      isEmpty,
-    );
-  });
-
-  test('an include list wholly excluded leaves that family unrouted', () async {
-    final routes = await const Tun(
-      routeAddress: ['192.168.1.0/24'],
-    ).vpnRouteAddress(bypassPrivateRoute: true);
-
-    expect(routes, isNotEmpty);
-    expect(routes.where((route) => !route.contains(':')), isEmpty);
-    expect(
-      await const Tun().vpnRouteAddress(bypassPrivateRoute: false),
-      isEmpty,
-    );
-  });
-
-  test('the task subtracts as the function does', () async {
-    const include = ['10.0.0.0/8', '2001:db8::/32'];
-    const exclude = ['10.1.0.0/16', '2001:db8:1::/48'];
-
-    expect(
-      await subtractCidrsTask(include, exclude, wholeWhenEmpty: true),
-      subtractCidrs(include, exclude, wholeWhenEmpty: true),
-    );
-  });
-
-  test('an address is inside the block that covers it', () {
-    expect(cidrContains('10.0.0.0/8', '10.4.3.2'), isTrue);
-    expect(cidrContains('10.0.0.0/8', '11.0.0.1'), isFalse);
-    expect(cidrContains('142.250.190.0/24', '142.250.190.255'), isTrue);
-    expect(cidrContains('2001:db8::/32', '2001:db8::1'), isTrue);
-    expect(
-      cidrContains('10.0.0.0/8', '2001:db8::1'),
-      isFalse,
-      reason: 'a prefix only covers addresses of its own family',
-    );
-    expect(cidrContains('10.0.0.0/8', 'not-an-ip'), isFalse);
-    expect(cidrContains('not-a-cidr', '10.0.0.1'), isFalse);
   });
 }

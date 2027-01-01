@@ -1,5 +1,6 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/form/rule.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -28,12 +29,7 @@ class _RecordingGlobalRules extends TestGlobalRules {
 }
 
 Rule _rule(int id, String content) {
-  return Rule(
-    id: id,
-    content: content,
-    ruleTarget: 'DIRECT',
-    order: id.toString(),
-  );
+  return Rule(id: id, content: content, ruleTarget: 'DIRECT');
 }
 
 Finder _barAction(String tooltip) =>
@@ -111,6 +107,102 @@ void main() {
     expect(find.byType(NullStatus), findsNothing);
     expect(find.text('a.com'), findsOneWidget);
     expect(find.text('b.com'), findsOneWidget);
+  });
+
+  testWidgets('a spaced rule row keeps the height of a divided one', (
+    tester,
+  ) async {
+    await pumpRules(tester, [_rule(1, 'a.com'), _rule(2, 'b.net')]);
+    Rect row(int index) => tester.getRect(
+      find.descendant(
+        of: find.byType(RuleItem).at(index),
+        matching: find.byType(CardSurface),
+      ),
+    );
+    final height = row(0).height;
+
+    container
+        .read(themeSettingProvider.notifier)
+        .update((state) => state.copyWith(listStyle: ListStyle.segmented));
+    await tester.pumpAndSettle();
+
+    expect(row(1).top - row(0).bottom, 2);
+    expect(row(0).height, height);
+  });
+
+  testWidgets('the TAILSCALE policy is valid only while Tailscale is on', (
+    tester,
+  ) async {
+    await pumpRules(tester, const [
+      Rule(id: 1, content: 'ts.net', ruleTarget: tailscaleOutbound),
+    ]);
+    final invalid = find.byTooltip(currentAppLocalizations.tip);
+    expect(invalid, findsOneWidget);
+
+    container.read(tailscaleSettingProvider.notifier).value = const Tailscale(
+      enable: true,
+    );
+    await tester.pumpAndSettle();
+    expect(invalid, findsNothing);
+
+    container.read(tailscaleSettingProvider.notifier).value = const Tailscale();
+    await tester.pumpAndSettle();
+    expect(invalid, findsOneWidget);
+  });
+
+  testWidgets('the rule form offers TAILSCALE only with an exit node or once '
+      'picked', (tester) async {
+    await pumpRules(tester, [_rule(1, 'a.com')]);
+    void useExit(String exitNode) =>
+        container.read(tailscaleSettingProvider.notifier).value = Tailscale(
+          enable: true,
+          exitNode: exitNode,
+        );
+    Finder inMenu(String text) =>
+        find.descendant(of: find.byType(PopupMenu), matching: find.text(text));
+    Future<void> openTargets() async {
+      await tester.tap(find.text(currentAppLocalizations.splitStrategy));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pick(String target) async {
+      await tester.ensureVisible(inMenu(target));
+      await tester.pumpAndSettle();
+      await tester.tap(inMenu(target));
+      await tester.pumpAndSettle();
+    }
+
+    useExit('');
+    await tester.tap(find.text('a.com'));
+    await tester.pumpAndSettle();
+    await openTargets();
+    expect(inMenu('GLOBAL'), findsOneWidget);
+    expect(inMenu(tailscaleOutbound), findsNothing);
+    await pick('DIRECT');
+
+    useExit('100.64.0.2');
+    await tester.pumpAndSettle();
+    await openTargets();
+    await pick(tailscaleOutbound);
+
+    useExit('');
+    await tester.pumpAndSettle();
+    await openTargets();
+    expect(inMenu(tailscaleOutbound), findsOneWidget);
+    await pick('DIRECT');
+    await openTargets();
+    expect(inMenu(tailscaleOutbound), findsNothing);
+  });
+
+  testWidgets('a policy only a profile can define is not marked invalid', (
+    tester,
+  ) async {
+    await pumpRules(tester, const [
+      Rule(id: 1, content: 'a.com', ruleTarget: 'Scripted'),
+    ]);
+
+    expect(find.text('Scripted'), findsOneWidget);
+    expect(find.byTooltip(currentAppLocalizations.tip), findsNothing);
   });
 
   testWidgets('checking a rule enters selection mode', (tester) async {
@@ -213,24 +305,41 @@ void main() {
       tester,
     ) async {
       await pumpRules(tester, [_rule(1, 'a.com'), _rule(2, 'b.net')]);
-      expect(find.byType(PrismReorderableListView), findsOneWidget);
+      expect(find.byType(SliverPrismReorderableList), findsOneWidget);
 
       await search(tester, 'NET');
 
       expect(find.text('b.net'), findsOneWidget);
       expect(find.text('a.com'), findsNothing);
-      expect(find.byType(PrismReorderableListView), findsNothing);
+      expect(find.byType(SliverPrismReorderableList), findsNothing);
+    });
+
+    testWidgets('tells a screen reader how many rules there are', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpRules(tester, [
+        _rule(1, 'a.com'),
+        _rule(2, 'b.net'),
+        _rule(3, 'c.net'),
+      ]);
+      final list = find.semantics.byPredicate(
+        (node) => node.getSemanticsData().scrollChildCount != null,
+      );
+      int? count() =>
+          list.evaluate().single.getSemanticsData().scrollChildCount;
+      expect(count(), 3);
+
+      await search(tester, 'NET');
+
+      expect(count(), 2);
+      semantics.dispose();
     });
 
     testWidgets('matches the rule type and the target', (tester) async {
       await pumpRules(tester, [
         _rule(1, 'a.com'),
-        const Rule(
-          id: 2,
-          ruleAction: RuleAction.GEOIP,
-          content: 'CN',
-          order: '2',
-        ),
+        const Rule(id: 2, ruleAction: RuleAction.GEOIP, content: 'CN'),
       ]);
 
       await search(tester, 'geoip');
@@ -241,6 +350,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('a.com'), findsOneWidget);
       expect(find.text('CN'), findsNothing);
+    });
+
+    testWidgets('entering and leaving selection keep the search results', (
+      tester,
+    ) async {
+      await pumpRules(tester, [
+        for (var index = 0; index < 100; index++)
+          _rule(index + 1, 'node$index.test'),
+      ]);
+      await search(tester, 'node9');
+
+      for (final editing in [true, false]) {
+        await tester.tap(find.byType(Checkbox).first);
+        await tester.pumpAndSettle();
+        final rows = tester.widgetList<RuleItem>(find.byType(RuleItem));
+        expect(rows.first.isSelected, editing);
+        expect(rows, hasLength(11));
+        expect(rows.every((row) => row.isEditing == editing), isTrue);
+      }
+    });
+
+    testWidgets('checking another match only rebuilds the changed rule', (
+      tester,
+    ) async {
+      await pumpRules(tester, [
+        _rule(1, 'a.com'),
+        _rule(2, 'b.com'),
+        _rule(3, 'c.net'),
+      ]);
+      await search(tester, 'com');
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
+
+      final rebuilt = <int>[];
+      final previous = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget case RuleItem(:final rule)) rebuilt.add(rule.id);
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = previous);
+      await tester.tap(find.byType(Checkbox).last);
+      await tester.pumpAndSettle();
+
+      expect(rebuilt, [2]);
+      expect(
+        tester
+            .widgetList<RuleItem>(find.byType(RuleItem))
+            .map((row) => row.isSelected),
+        [true, true],
+      );
     });
 
     testWidgets('select all and delete reach only the matches', (tester) async {

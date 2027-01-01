@@ -7,7 +7,7 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:rust_api/rust_api.dart'
+import 'package:bridge/bridge.dart'
     show RunningProcessInfo, listRunningProcesses;
 
 import 'app_proxy_migration.dart';
@@ -372,10 +372,8 @@ class AppProxyNotifier extends Notifier<AppProxyState> {
   }
 
   void _notifyRulesChanged() {
-    if (ref.exists(setupActionProvider)) {
-      ref
-          .read(setupActionProvider.notifier)
-          .applyProfileDebounce(silence: true);
+    if (ref.read(setupActionProvider.exists)) {
+      ref.read(setupActionProvider.notifier).applyProfileLater();
     }
   }
 

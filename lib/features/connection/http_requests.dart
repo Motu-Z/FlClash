@@ -11,15 +11,7 @@ import 'connection_filters.dart';
 import 'record_feed.dart';
 import 'mitm_texts.dart';
 
-typedef MitmQuery =
-    Future<MitmQueryPage> Function({
-      int? before,
-      int? since,
-      required int limit,
-    });
-
-/// The most Concord's `mitm.query` gives in one page.
-const mitmQueryPageLimit = 64;
+typedef MitmQuery = Future<MitmQueryPage> Function({int? before, int? since});
 
 extension MitmExchangeSummaryExt on MitmExchangeSummary {
   /// Answered 4xx or 5xx, or not answered at all.
@@ -47,8 +39,10 @@ class HttpRequestFeed extends RecordFeed<MitmExchangeSummary> {
 
   final _byId = SplayTreeMap<int, MitmExchangeSummary>();
   int? _version;
+  bool? _capturing;
+
   var _session = 0;
-  int? _readingIn;
+  (int, Future<void>)? _reading;
   var _stale = false;
   var _runs = 0;
 
@@ -58,19 +52,22 @@ class HttpRequestFeed extends RecordFeed<MitmExchangeSummary> {
   /// Grows each time the Core is found restarted, which starts its ids over.
   int get runs => _runs;
 
-  Future<void> read(MitmQuery query) async {
+  /// Null until a complete pass, including a pass with no records.
+  bool? get capturing => _capturing;
+
+  /// Joins the read already running, so what it returns covers that one.
+  Future<void> read(MitmQuery query) {
     final session = _session;
-    if (_readingIn == session) {
-      return;
+    if (_reading case (final reading, final pass) when reading == session) {
+      return pass;
     }
-    _readingIn = session;
-    try {
-      await _pass(query, session);
-    } finally {
-      if (_readingIn == session) {
-        _readingIn = null;
+    final pass = _pass(query, session).whenComplete(() {
+      if (_reading?.$1 == session) {
+        _reading = null;
       }
-    }
+    });
+    _reading = (session, pass);
+    return pass;
   }
 
   /// For a Core that has gone, whose ids the next one counts again.
@@ -86,12 +83,9 @@ class HttpRequestFeed extends RecordFeed<MitmExchangeSummary> {
     int? version;
     int? before;
     var oldest = 0;
+    late bool capturing;
     do {
-      final page = await query(
-        before: before,
-        since: since,
-        limit: mitmQueryPageLimit,
-      );
+      final page = await query(before: before, since: since);
       if (session != _session) {
         return;
       }
@@ -101,6 +95,7 @@ class HttpRequestFeed extends RecordFeed<MitmExchangeSummary> {
       }
       version ??= page.version;
       oldest = page.oldest;
+      capturing = page.capturing;
       for (final exchange in page.exchanges) {
         if (_byId[exchange.id] != exchange) {
           _byId[exchange.id] = exchange;
@@ -117,9 +112,13 @@ class HttpRequestFeed extends RecordFeed<MitmExchangeSummary> {
       _byId.remove(_byId.firstKey());
     }
     _version = version;
+    final changed = _capturing != capturing;
+    _capturing = capturing;
     if (_stale) {
       _stale = false;
       _show();
+    } else if (changed) {
+      notifyListeners();
     }
   }
 
@@ -151,6 +150,7 @@ class HttpRequestFeed extends RecordFeed<MitmExchangeSummary> {
   void _forget() {
     _byId.clear();
     _version = null;
+    _capturing = null;
     _stale = true;
     _runs++;
     if (_heldUpTo != null) {
@@ -200,7 +200,6 @@ HttpFilterController httpFilters() => ConditionFilterController(
   statusHolds: (status, item) => status.holds(item),
   showsText: (count) => currentAppLocalizations.httpConditionShows(count),
   valuesInText: (field) => currentAppLocalizations.httpConditionValuesIn(field),
-  conditionTip: () => currentAppLocalizations.httpConditionTip,
   suggestedValuesOf: (field, item) => switch (field) {
     HttpField.app => [item.app?.process ?? ''],
     _ => field.valuesOf(item),
@@ -251,7 +250,8 @@ class HttpRequestList extends StatelessWidget {
             illustration: NullStatusIllustration.requests,
           ),
           controller: scrollController,
-          timeAt: (fraction) => recordAtFraction(exchanges, fraction).start,
+          hintAt: (fraction) =>
+              recordAtFraction(exchanges, fraction).start.showFull,
           following: feed.following,
           onStopFollowing: () => feed.following = false,
           onFollow: () => feed.following = true,

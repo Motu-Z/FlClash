@@ -4,14 +4,17 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:fl_clash/common/release_asset.dart';
 import 'package:path/path.dart' as p;
-import 'package:yaml/yaml.dart';
+import 'package:setup_hooks/setup_hooks.dart';
 
 import 'src/package/android.dart';
 import 'src/package/context.dart';
+import 'src/package/ios.dart';
 import 'src/package/linux.dart';
 import 'src/package/macos.dart';
 import 'src/package/manifest.dart';
+import 'src/package/ohos.dart';
 import 'src/package/release_contract.dart';
+import 'src/package/requirements.dart';
 import 'src/package/steps.dart';
 import 'src/package/tools.dart';
 import 'src/package/version.dart';
@@ -19,8 +22,10 @@ import 'src/package/windows.dart';
 
 const defaultTargets = <ReleaseOs, List<String>>{
   ReleaseOs.android: ['apk'],
+  ReleaseOs.ios: ['ipa'],
   ReleaseOs.linux: ['deb', 'appimage', 'rpm'],
   ReleaseOs.macos: ['dmg'],
+  ReleaseOs.ohos: ['hap'],
   ReleaseOs.windows: ['exe', 'zip'],
 };
 
@@ -34,7 +39,7 @@ ArgParser createPackageArgParser() {
     )
     ..addMultiOption(
       'targets',
-      valueHelp: 'exe,zip,dmg,deb,rpm,appimage,apk',
+      valueHelp: 'exe,zip,dmg,deb,rpm,appimage,apk,ipa,hap',
       help: 'Package formats (default: every format of the platform).',
     )
     ..addMultiOption(
@@ -42,8 +47,9 @@ ArgParser createPackageArgParser() {
       valueHelp: 'arm64,armv7,amd64,universal',
       allowed: ['arm64', 'armv7', 'amd64', 'universal'],
       help:
-          'Android ABIs (default: arm64, armv7 and amd64). On the desktop, '
-          'the host architecture; another one only with --dry-run.',
+          'Android ABIs (default: arm64, armv7 and amd64). iOS and HarmonyOS '
+          'are arm64. On the desktop, the host architecture; macOS also builds '
+          'the other one, Linux and Windows only plan it with --dry-run.',
     )
     ..addOption(
       'tag',
@@ -67,7 +73,9 @@ void _usage(ArgParser parser) {
     ..writeln('       dart tool/package.dart merge <dir>... [--out dist]')
     ..writeln('       dart tool/package.dart check <dir>')
     ..writeln()
-    ..writeln('Platform: the host platform (default) or android.')
+    ..writeln(
+      'Platform: the host platform (default), android, ohos, or ios on macOS.',
+    )
     ..writeln(parser.usage);
 }
 
@@ -95,8 +103,16 @@ ReleaseArch hostArch() {
   };
 }
 
+ReleaseArch arm64Only(ReleaseOs os, List<ReleaseArch> requested) {
+  if (requested.any((arch) => arch != ReleaseArch.arm64)) {
+    throw PackageError('${os.name} packages are arm64 only');
+  }
+  return ReleaseArch.arm64;
+}
+
 ReleaseArch desktopArch(
   List<ReleaseArch> requested, {
+  required ReleaseOs os,
   required ReleaseArch? host,
   required bool dryRun,
 }) {
@@ -109,7 +125,7 @@ ReleaseArch desktopArch(
     );
   }
   final arch = requested.firstOrNull ?? host ?? ReleaseArch.amd64;
-  if (arch != host && !dryRun) {
+  if (arch != host && os != ReleaseOs.macos && !dryRun) {
     throw PackageError(
       'this host builds ${host?.name}; ${arch.name} only plans with --dry-run',
     );
@@ -117,15 +133,15 @@ ReleaseArch desktopArch(
   return arch;
 }
 
-List<String> packagesNotBuildingAssets(String pubspec) {
-  final document = loadYaml(pubspec);
-  if (document is! Map) return const [];
-  final defines = (document['hooks'] as Map?)?['user_defines'];
-  if (defines is! Map) return const [];
-  return [
-    for (final MapEntry(:key, :value) in defines.entries)
-      if (value is Map && value['build_assets'] == false) key.toString(),
-  ]..sort();
+void refuseSkipVariables(Map<String, String> environment) {
+  final skipped = [
+    skipCoreVariable,
+    skipBridgeVariable,
+  ].where(environment.containsKey);
+  if (skipped.isEmpty) return;
+  throw PackageError(
+    '${skipped.join(' and ')} is set; unset it before building a package',
+  );
 }
 
 List<String> flutterBuildArguments(
@@ -134,11 +150,17 @@ List<String> flutterBuildArguments(
   required bool verbose,
 }) {
   final android = context.os == ReleaseOs.android;
+  final ohos = context.os == ReleaseOs.ohos;
   final split = androidArches.where((arch) => arch != ReleaseArch.universal);
   return [
     'build',
-    if (android) 'apk' else context.os.name,
-    '--dart-define-from-file=env.json',
+    switch (context.os) {
+      ReleaseOs.android => 'apk',
+      ReleaseOs.ohos => 'hap',
+      final os => os.name,
+    },
+    // The HarmonyOS build runs in a copy of the checkout, without this file.
+    '--dart-define-from-file=${ohos ? context.path('env.json') : 'env.json'}',
     if (android && split.isNotEmpty) ...[
       '--split-per-abi',
       '--target-platform',
@@ -148,6 +170,7 @@ List<String> flutterBuildArguments(
     context.buildName,
     '--build-number',
     context.buildNumber,
+    if (ohos || context.os == ReleaseOs.ios) '--no-codesign',
     if (verbose) '--verbose',
   ];
 }
@@ -171,12 +194,15 @@ List<Step> planBuild(
       File(context.path('env.json')).writeAsStringSync(jsonEncode(defines));
     }),
     Task('install the packaging tools ${context.os.name} is missing', () {
-      return ensurePackagingTools(context.os, context.arch);
+      return ensurePackagingTools(context.root, context.os, context.arch);
     }),
     Task('create ${context.outputDirectory}', () async {
       Directory(context.outputDirectory).createSync(recursive: true);
     }),
   ];
+  final environment = context.os == ReleaseOs.macos
+      ? macosBuildEnvironment(context.arch)
+      : const <String, String>{};
   final hasUniversal = androidArches.contains(ReleaseArch.universal);
   final splitArches = androidArches
       .where((arch) => arch != ReleaseArch.universal)
@@ -184,13 +210,17 @@ List<Step> planBuild(
   if (context.os != ReleaseOs.android || splitArches.isNotEmpty) {
     steps.add(
       Command(
-        'flutter',
-        flutterBuildArguments(
-          context,
-          androidArches: splitArches,
-          verbose: verbose,
-        ),
+        context.os == ReleaseOs.ohos ? 'dart' : 'flutter',
+        [
+          if (context.os == ReleaseOs.ohos) 'tool/ohos.dart',
+          ...flutterBuildArguments(
+            context,
+            androidArches: splitArches,
+            verbose: verbose,
+          ),
+        ],
         workingDirectory: context.root,
+        environment: environment,
       ),
     );
   }
@@ -203,6 +233,7 @@ List<Step> planBuild(
       ),
     );
   }
+  if (context.os == ReleaseOs.macos) steps.add(verifyMacosSlice(context));
   return steps;
 }
 
@@ -213,6 +244,8 @@ TargetPlan planTarget(
 }) {
   return switch ((context.os, target)) {
     (ReleaseOs.android, 'apk') => planApk(context, androidArches),
+    (ReleaseOs.ios, 'ipa') => planIpa(context),
+    (ReleaseOs.ohos, 'hap') => planHap(context),
     (ReleaseOs.linux, 'deb') => planDeb(context),
     (ReleaseOs.linux, 'rpm') => planRpm(context),
     (ReleaseOs.linux, 'appimage') => planAppImage(context),
@@ -232,23 +265,15 @@ Future<int> _package(ArgResults results) async {
       ? host
       : ReleaseOs.values.asNameMap()[results.rest.first];
   final dryRun = results['dry-run'] as bool;
-  if (os == null || (os != host && os != ReleaseOs.android && !dryRun)) {
+  final allowed = {host, ReleaseOs.android, ReleaseOs.ios, ReleaseOs.ohos};
+  if (os == null || (!allowed.contains(os) && !dryRun)) {
     throw PackageError(
       'cannot package "${results.rest.first}" on ${host.name}; '
-      'allowed: ${host.name}, android',
+      'allowed: ${allowed.map((os) => os.name).join(', ')}',
     );
   }
   final root = Directory.current.path;
-  final skipped = packagesNotBuildingAssets(
-    File(p.join(root, 'pubspec.yaml')).readAsStringSync(),
-  );
-  if (skipped.isNotEmpty && !dryRun) {
-    throw PackageError(
-      'pubspec.yaml sets hooks.user_defines.<package>.build_assets: false for '
-      '${skipped.join(', ')}; a package built this way would ship whatever is '
-      'left in libclash/ and no Rust library. Restore "build_assets: true".',
-    );
-  }
+  if (!dryRun) refuseSkipVariables(Platform.environment);
 
   final env = results['env'] as String;
   final targets = (results['targets'] as List<String>).isEmpty
@@ -262,23 +287,25 @@ Future<int> _package(ArgResults results) async {
       : arches.isEmpty
       ? const [ReleaseArch.arm64, ReleaseArch.armv7, ReleaseArch.amd64]
       : arches;
-  final arch = os == ReleaseOs.android
-      ? ReleaseArch.universal
-      : desktopArch(
-          arches,
-          host: os == host ? hostArch() : null,
-          dryRun: dryRun,
-        );
+  final arch = switch (os) {
+    ReleaseOs.android => ReleaseArch.universal,
+    ReleaseOs.ios || ReleaseOs.ohos => arm64Only(os, arches),
+    _ => desktopArch(
+      arches,
+      os: os,
+      host: os == host ? hostArch() : null,
+      dryRun: dryRun,
+    ),
+  };
   final resolved = await resolveVersion(root, tag: results['tag'] as String?);
   final context = PackageContext(
     root: root,
     os: os,
     arch: arch,
-    line: detectReleaseLine(root),
     version: resolved.version,
     channel: env,
     commit: resolved.commit,
-    pubspecVersion: pubspecVersionOf(root),
+    installedVersion: installedVersionOf(root, tag: resolved.tag),
     description: pubspecDescriptionOf(root),
     outputDirectory: p.absolute(results['out'] as String),
   );
@@ -303,7 +330,7 @@ Future<int> _package(ArgResults results) async {
   if (dryRun) {
     stdout
       ..writeln(
-        'line ${context.line.name}, version ${context.version}, '
+        'version ${context.version}, '
         'channel $env, commit ${context.commit}'
         '${resolved.tag == null ? '' : ', tag ${resolved.tag}'}',
       )
@@ -323,8 +350,9 @@ Future<int> _package(ArgResults results) async {
     return 0;
   }
 
+  await checkRequirements(root, os);
   for (final step in steps) {
-    await step.run(verbose: verbose);
+    await step.run();
   }
   final entries = [
     for (final artifact in artifacts) await describeArtifact(context, artifact),

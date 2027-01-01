@@ -1,7 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/constant.dart';
+import 'package:fl_clash/common/datetime.dart';
+import 'package:fl_clash/common/future.dart';
+import 'package:fl_clash/common/snowflake.dart';
+import 'package:fl_clash/common/system.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
@@ -9,13 +13,21 @@ import 'package:path_provider/path_provider.dart';
 class AppPath {
   static AppPath? _instance;
   late ResolveOnce<Directory> _dataDir;
+  late ResolveOnce<Directory> _homeDir;
   late ResolveOnce<Directory?> _downloadDir;
   late ResolveOnce<Directory> _tempDir;
-  Completer<Directory> cacheDir = Completer();
+  late ResolveOnce<Directory> _cacheDir;
 
   @visibleForTesting
   static Future<Directory> Function() supportDirectory =
       getApplicationSupportDirectory;
+
+  /// The Core's home: a Core in a VPN extension reads it too, and nothing else.
+  static Future<Directory> Function() homeDirectory = () =>
+      switch (system.hostKind) {
+        HostKind.android || HostKind.desktop => supportDirectory(),
+        HostKind.tunnelExtension => unsupportedOnHost('The Core home'),
+      };
 
   @visibleForTesting
   static Future<Directory> Function() temporaryDirectory =
@@ -35,16 +47,37 @@ class AppPath {
 
   @visibleForTesting
   Future<void> rebind() async {
-    cacheDir = Completer();
     _bind();
-    await Future.wait([_dataDir.value, _downloadDir.value, _tempDir.value]);
+    await Future.wait([
+      _dataDir.value,
+      _homeDir.value,
+      _downloadDir.value,
+      _tempDir.value,
+      _cacheDir.value,
+    ]);
   }
 
   void _bind() {
     _dataDir = ResolveOnce(supportDirectory);
+    _homeDir = ResolveOnce(homeDirectory);
     _downloadDir = ResolveOnce(downloadDirectory);
     _tempDir = ResolveOnce(temporaryDirectory);
-    cacheDirectory().then(cacheDir.complete);
+    _cacheDir = ResolveOnce(cacheDirectory);
+  }
+
+  bool get isAsked =>
+      _dataDir.isAsked ||
+      _homeDir.isAsked ||
+      _tempDir.isAsked ||
+      _cacheDir.isAsked;
+
+  /// Leaves the system's own directories alone, except for downloads.
+  void keepIn({required String data, required String cache}) {
+    final temp = join(data, coreTempDirectoryName);
+    supportDirectory = () async => Directory(data);
+    temporaryDirectory = () async => Directory(temp);
+    cacheDirectory = () async => Directory(cache);
+    _bind();
   }
 
   factory AppPath() {
@@ -52,70 +85,36 @@ class AppPath {
     return _instance!;
   }
 
-  String get executableExtension {
-    return system.isWindows ? '.exe' : '';
-  }
-
   String get executableDirPath {
     final currentExecutablePath = Platform.resolvedExecutable;
     return dirname(currentExecutablePath);
   }
 
-  String get corePath {
-    return join(executableDirPath, 'FlClashCore$executableExtension');
-  }
-
-  String get helperPath {
-    return join(executableDirPath, '$appHelperService$executableExtension');
-  }
-
   Future<String> get downloadDirPath async {
     final directory = await _downloadDir.value;
-    return directory?.path ?? await homeDirPath;
+    return directory?.path ?? await dataDirPath;
   }
 
-  Future<String> get homeDirPath async {
-    final directory = await _dataDir.value;
-    return directory.path;
-  }
+  Future<String> get homeDirPath async => (await _homeDir.value).path;
 
-  Future<String> get databasePath async {
-    final mHomeDirPath = await homeDirPath;
-    return join(mHomeDirPath, 'database.sqlite');
-  }
+  Future<String> get dataDirPath async => (await _dataDir.value).path;
+
+  Future<String> get cacheDirPath async => (await _cacheDir.value).path;
+
+  Future<String> get tempDirPath async => (await _tempDir.value).path;
 
   Future<String> get tempFilePath async {
-    final mTempDir = await _tempDir.value;
-    return join(mTempDir.path, 'temp$uniqueId');
+    return join(await tempDirPath, 'temp$uniqueId');
   }
 
-  /// On Android the app's external downloads directory, the one the system
-  /// download manager can write to.
-  Future<String> get updateDirPath async {
-    final directory = system.isAndroid
-        ? await downloadDirPath
-        : (await cacheDir.future).path;
-    return join(directory, 'update');
-  }
-
-  Future<String> get lockFilePath async {
-    final homeDirPath = await appPath.homeDirPath;
-    return join(homeDirPath, 'FlClash.lock');
-  }
-
-  Future<String> get configFilePath async {
-    final mHomeDirPath = await homeDirPath;
-    return join(mHomeDirPath, 'config.yaml');
-  }
-
-  Future<String> get sharedPreferencesPath async {
-    final directory = await _dataDir.value;
-    return join(directory.path, 'shared_preferences.json');
+  /// A file the Core is asked to read: an elevated Core reads only inside its
+  /// home directory, so it cannot sit in the system temporary directory.
+  Future<String> get coreTempFilePath async {
+    return join(await homeDirPath, coreTempDirectoryName, 'temp$uniqueId');
   }
 
   Future<String> get profilesPath async {
-    final directory = await _dataDir.value;
-    return join(directory.path, profilesDirectoryName);
+    return join(await homeDirPath, profilesDirectoryName);
   }
 
   Future<String> getProfilePath(String fileName) async {
@@ -139,14 +138,6 @@ class AppPath {
     return join(await homeDirPath, mitmDirectoryName, mitmModulesDirectoryName);
   }
 
-  Future<String> get mitmResourcesDirPath async {
-    return join(
-      await homeDirPath,
-      mitmDirectoryName,
-      mitmResourcesDirectoryName,
-    );
-  }
-
   Future<String> get providerCacheRootPath async {
     final directory = await homeDirPath;
     return join(directory, providersDirectoryName);
@@ -158,34 +149,6 @@ class AppPath {
 
   Future<String> getProviderCachePath(String fileName) async {
     return join(await ruleProviderCacheDirPath, fileName);
-  }
-
-  Future<String> getProvidersRootPath() async {
-    final directory = await profilesPath;
-    return join(directory, providersDirectoryName);
-  }
-
-  Future<String> getProviderDirPath(int profileId, String type) async {
-    final directory = await getProvidersRootPath();
-    return join(directory, profileId.toString(), type);
-  }
-
-  Future<void> ensureProviderDirs(int profileId) async {
-    for (final type in const [
-      proxiesProviderDirectoryName,
-      rulesProviderDirectoryName,
-    ]) {
-      final directory = Directory(await getProviderDirPath(profileId, type));
-      if (await directory.exists()) {
-        continue;
-      }
-      await directory.create(recursive: true);
-    }
-  }
-
-  Future<String> get tempPath async {
-    final directory = await _tempDir.value;
-    return directory.path;
   }
 }
 

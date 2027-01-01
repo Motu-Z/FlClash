@@ -1,91 +1,28 @@
 package com.follow.clash.models
 
-import com.follow.clash.common.AccessControlMode
+import com.follow.clash.storedStateFrom
 import com.google.gson.Gson
+import com.google.gson.JsonParser
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * `SharedState` is written by Flutter into `FlutterSharedPreferences` and read back here, so the
- * JSON spelling of every field is a cross-language contract rather than an implementation detail.
- */
+/** `SharedState` is written by the host, in `services/host/src/engine/service_look.rs`. */
 class SharedStateTest {
     private val gson = Gson()
+    private val kept = File("../../services/host/tests/wire/service_look.json").readText()
+    private val former = File("../../test/fixtures/shared_state_before_replay.json").readText()
 
     @Test
-    fun `setup params reach the Core exactly as Flutter wrote them`() {
-        val params = """{"selected-map":{"GLOBAL":"auto"},"options":{"test-url":"t","skip-cert-verify":true}}"""
-
-        val state = gson.fromJson("""{"setupParams":$params}""", SharedState::class.java)
-
-        assertEquals(params, gson.toJson(state.setupParams))
-    }
-
-    @Test
-    fun `a full payload round-trips including nested vpn options`() {
-        val json = """
-            {
-              "startTip": "Starting",
-              "stopTip": "Stopping",
-              "currentProfileName": "Work",
-              "stopText": "Halt",
-              "onlyStatisticsProxy": true,
-              "showStopAction": false,
-              "vpnOptions": {
-                "enable": true,
-                "port": 7890,
-                "ipv6": false,
-                "dnsHijacking": true,
-                "accessControlProps": {
-                  "enable": true,
-                  "mode": "rejectSelected",
-                  "acceptList": ["a.b"],
-                  "rejectList": ["c.d"]
-                },
-                "allowBypass": false,
-                "systemProxy": true,
-                "bypassDomain": ["example.test"],
-                "stack": "gvisor",
-                "routeAddress": ["0.0.0.0/0"]
-              },
-              "setupParams": {
-                "test-url": "https://example.test/204",
-                "selected-map": {"GLOBAL": "auto"}
-              }
-            }
-        """.trimIndent()
-
-        val state = gson.fromJson(json, SharedState::class.java)
-
-        assertEquals("Starting", state.startTip)
-        assertEquals("Work", state.currentProfileName)
-        assertEquals(true, state.onlyStatisticsProxy)
-        assertEquals(false, state.showStopAction)
-        assertEquals(7890, state.vpnOptions?.port)
-        assertEquals("gvisor", state.vpnOptions?.stack)
-        assertEquals(
-            AccessControlMode.REJECT_SELECTED,
-            state.vpnOptions?.accessControlProps?.mode,
-        )
-        assertEquals(listOf("0.0.0.0/0"), state.vpnOptions?.routeAddress)
-        assertEquals(
-            "auto",
-            state.setupParams?.getAsJsonObject("selected-map")?.get("GLOBAL")?.asString,
-        )
-    }
-
-    @Test
-    fun `the constructed default keeps every fallback Flutter relies on`() {
+    fun `the constructed default keeps every fallback`() {
         val defaults = SharedState()
 
         assertEquals("FlClash", defaults.currentProfileName)
         assertEquals("Stop", defaults.stopText)
         assertEquals(false, defaults.onlyStatisticsProxy)
         assertEquals(true, defaults.showStopAction)
-        assertNull(defaults.vpnOptions)
-        assertNull(defaults.setupParams)
     }
 
     @Test
@@ -98,8 +35,13 @@ class SharedStateTest {
         assertNotNull(state)
         assertEquals("Starting VPN...", state.startTip)
         assertEquals("FlClash", state.currentProfileName)
-        assertNull(state.vpnOptions)
-        assertNull(state.setupParams)
+    }
+
+    @Test
+    fun `a snapshot that still carries the switch reads as one without it`() {
+        val state = gson.fromJson("""{"currentProfileName":"Work","trafficStatistics":false}""", SharedState::class.java)
+
+        assertEquals(SharedState(currentProfileName = "Work"), state)
     }
 
     @Test
@@ -118,13 +60,29 @@ class SharedStateTest {
     }
 
     @Test
-    fun `an access control payload without a matching mode decodes to null`() {
-        val json = """
-            {"vpnOptions":{"accessControlProps":{"mode":"unknownMode"}}}
-        """.trimIndent()
+    fun `the first start after an upgrade is given the setup the old app left`() {
+        val stored = storedStateFrom(null, former)
 
-        val state = gson.fromJson(json, SharedState::class.java)
+        val legacy = requireNotNull(stored.legacySetup)
+        assertEquals(setOf("selection", "options", "tailscaleInbound"), legacy.keySet())
+        assertEquals("HK", legacy.getAsJsonObject("selection").get("Proxy").asString)
+        assertEquals("Work", stored.shared.currentProfileName)
+        assertEquals(legacy, storedStateFrom(kept, former).legacySetup)
+        assertNull(storedStateFrom(null, "{}").legacySetup)
+    }
 
-        assertNull(state.vpnOptions?.accessControlProps?.mode)
+    @Test
+    fun `every field is the one the host writes`() {
+        val state = gson.fromJson(kept, SharedState::class.java)
+
+        assertEquals(JsonParser.parseString(kept), gson.toJsonTree(state))
+    }
+
+    @Test
+    fun `what the host kept goes before what an app from before left`() {
+        assertEquals("Arrêter", storedStateFrom(kept, former).shared.stopText)
+        assertEquals("Work", storedStateFrom("{", former).shared.currentProfileName)
+        assertEquals(StoredState(), storedStateFrom("{", "["))
+        assertEquals(SharedState(), storedStateFrom(null, null).shared)
     }
 }

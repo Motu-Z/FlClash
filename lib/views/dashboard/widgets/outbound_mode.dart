@@ -10,15 +10,15 @@ import 'package:flutter/widgets.dart';
 
 import 'card.dart';
 
-Glyph _glyphOf(Mode mode) => switch (mode) {
+Glyph outboundModeGlyphOf(Mode mode) => switch (mode) {
   Mode.rule => AppGlyphs.rules,
   Mode.global => AppGlyphs.proxies,
   Mode.direct => AppGlyphs.target,
 };
 
-void _changeMode(WidgetRef ref, Mode mode) {
+void changeOutboundMode(WidgetRef ref, Mode mode) {
   if (ref.read(patchClashConfigProvider).mode == mode) return;
-  ref.read(setupActionProvider.notifier).changeMode(mode);
+  ref.read(commonActionProvider.notifier).changeMode(mode);
 }
 
 class OutboundModeCard extends ConsumerWidget {
@@ -54,7 +54,7 @@ class OutboundModeCard extends ConsumerWidget {
                     inner: 12,
                     background: tone,
                     semanticLabel: item.label,
-                    onTap: () => _changeMode(ref, item),
+                    onTap: () => changeOutboundMode(ref, item),
                     builder: (foreground) => SizedBox(
                       height: 52,
                       child: Column(
@@ -62,8 +62,9 @@ class OutboundModeCard extends ConsumerWidget {
                         spacing: 2,
                         children: [
                           GlyphIcon(
-                            _glyphOf(item),
+                            outboundModeGlyphOf(item),
                             size: 18,
+                            fill: item == mode ? 1 : 0,
                             color: foreground,
                           ),
                           Text(
@@ -141,14 +142,15 @@ class OutboundModeBar extends ConsumerWidget {
                         inner: 10,
                         background: DashboardColors.of(context).tone,
                         semanticLabel: item.label,
-                        onTap: () => _changeMode(ref, item),
+                        onTap: () => changeOutboundMode(ref, item),
                         builder: (foreground) => Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           spacing: 6,
                           children: [
                             GlyphIcon(
-                              _glyphOf(item),
+                              outboundModeGlyphOf(item),
                               size: 18,
+                              fill: item == mode ? 1 : 0,
                               color: foreground,
                             ),
                             Flexible(

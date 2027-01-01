@@ -1,31 +1,39 @@
-import 'dart:convert';
-
-import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/manager/android_manager.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/action.dart';
-import 'package:fl_clash/providers/config.dart';
+import 'package:fl_clash/providers/app.dart';
+import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
-import 'package:fl_clash/providers/state.dart';
+import 'package:fl_clash/providers/run.dart';
 import 'package:fl_clash/state.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/core_mocks.dart';
+import '../helpers/host.dart';
 import '../helpers/preferences.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
+import '../helpers/vpn_options.dart';
 
 class _RecordingSetupAction extends SetupAction {
   static final requests = <bool>[];
 
   @override
-  Future<bool> setRunning(bool running, {bool initialize = false}) async {
+  Future<void> setRunning(bool running) async {
     requests.add(running);
-    return true;
+  }
+}
+
+class _CountingSystemAction extends SystemAction {
+  int loadCount = 0;
+
+  @override
+  Future<List<Package>> getPackages() async {
+    loadCount++;
+    return const [];
   }
 }
 
@@ -33,21 +41,17 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late ProviderContainer container;
-  late SharedPreferences store;
 
   setUp(() async {
     await mockPreferences();
-    store = await SharedPreferences.getInstance();
     _RecordingSetupAction.requests.clear();
     container = ProviderContainer(
       overrides: [
+        coreHostingProvider.overrideWithValue(androidHosting),
         profilesProvider.overrideWith(TestProfiles.new),
         setupActionProvider.overrideWith(_RecordingSetupAction.new),
-        // Bypassing private addresses computes the routes in Isolate.run, which
-        // the fake clock never lets finish.
-        networkSettingProvider.overrideWithBuild(
-          (_, _) => const NetworkProps(bypassPrivateRoute: false),
-        ),
+        systemActionProvider.overrideWith(_CountingSystemAction.new),
+        vpnOptionsStateProvider.overrideWith(VpnOptionsOfSettings.new),
       ],
     );
     globalState.container = container;
@@ -56,7 +60,6 @@ void main() {
   tearDown(() => container.dispose());
 
   Future<void> pumpAndroidManager(WidgetTester tester) async {
-    await container.read(vpnOptionsProvider.future);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -77,78 +80,51 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('a stop the service reports turns the running state off', (
-    tester,
-  ) async {
+  hostWidgets('tells the host the language the app has loaded', (tester) async {
+    Matcher told(String language) => contains(
+      isA<(String, Object?)>()
+          .having((call) => call.$1, 'method', 'ui.language')
+          .having((call) => call.$2, 'params', {'language': language}),
+    );
     await pumpAndroidManager(tester);
-    final listener =
-        tester.state(find.byType(AndroidManager)) as ServiceListener;
-
-    listener.onServiceStopped();
-    await tester.pump();
-
-    expect(_RecordingSetupAction.requests, [false]);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('a start the service gave up says why it turned off', (
-    tester,
-  ) async {
-    loadAppLocalizations(const Locale('en'));
-    await pumpAndroidManager(tester);
-    final listener =
-        tester.state(find.byType(AndroidManager)) as ServiceListener;
-
-    listener.onServiceStopped(ServiceStartFailure.vpnPermission);
-    await tester.pump();
-    await tester.pump();
-
-    expect(_RecordingSetupAction.requests, [false]);
     expect(
-      find.text(currentAppLocalizations.vpnPermissionNotGranted),
-      findsOneWidget,
+      widgetStore.channel.calls.map((call) => call.$1),
+      isNot(contains('ui.language')),
     );
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 10));
+    for (final locale in const [Locale('fr'), Locale('zh', 'CN')]) {
+      container.read(loadedLocaleProvider.notifier).value = locale;
+      await tester.pumpAndSettle();
+      expect(widgetStore.channel.calls, told(locale.toLanguageTag()));
+    }
   });
 
-  testWidgets('persists shared state after the debounce window', (
-    tester,
-  ) async {
-    await pumpAndroidManager(tester);
-    expect(store.getString('sharedState'), isNull);
+  for (final isListed in [true, false]) {
+    testWidgets('an app change during the first scan, listed: $isListed', (
+      tester,
+    ) async {
+      await pumpAndroidManager(tester);
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'dev.flutter.pigeon.system.InstalledAppsListener.changed',
+        const StandardMessageCodec().encodeMessage(null),
+        (_) {},
+      );
+      if (isListed) {
+        container.read(packagesProvider.notifier).value = const [
+          Package(
+            packageName: 'com.example.chat',
+            label: 'Chat',
+            system: false,
+            internet: true,
+            lastUpdateTime: 0,
+          ),
+        ];
+      }
+      await tester.pump(const Duration(seconds: 3));
 
-    container.read(patchClashConfigProvider.notifier).value =
-        const PatchClashConfig(testUrl: 'http://shared.test');
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
-
-    final raw = store.getString('sharedState');
-    expect(raw, isNotNull);
-    final restored = SharedState.fromJson(
-      json.decode(raw!) as Map<String, Object?>,
-    );
-    expect(restored.onlyStatisticsProxy, isFalse);
-    expect(tester.takeException(), null);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('does not persist when shared state is unchanged', (
-    tester,
-  ) async {
-    await pumpAndroidManager(tester);
-
-    container.read(appSettingProvider.notifier).value = const AppSettingProps();
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
-
-    expect(store.getString('sharedState'), isNull);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      final action = container.read(systemActionProvider.notifier);
+      expect((action as _CountingSystemAction).loadCount, isListed ? 1 : 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }

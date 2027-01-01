@@ -1,11 +1,14 @@
 package com.follow.clash
 
 import android.annotation.SuppressLint
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
 import com.follow.clash.common.QuickAction
 import com.follow.clash.common.quickIntent
 import com.follow.clash.common.toPendingIntent
+import com.follow.clash.models.SharedState
+import com.follow.clash.service.R as ServiceR
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,9 +21,9 @@ class TileService : android.service.quicksettings.TileService() {
     override fun onStartListening() {
         super.onStartListening()
         scope?.cancel()
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { scope ->
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main).also { scope ->
             scope.launch {
-                ServiceState.runState.collect(::updateTile)
+                ServiceState.tile.collect { (look, texts) -> updateTile(look, texts) }
             }
         }
     }
@@ -39,12 +42,18 @@ class TileService : android.service.quicksettings.TileService() {
         super.onStopListening()
     }
 
-    private fun updateTile(runState: RunState) {
+    // Never unavailable, which takes no taps: one cancels a start that waits for the user.
+    private fun updateTile(look: TileLook, texts: SharedState) {
         qsTile?.apply {
-            state = when (runState) {
-                RunState.STARTED -> Tile.STATE_ACTIVE
-                RunState.STARTING, RunState.STOPPING -> Tile.STATE_UNAVAILABLE
-                RunState.STOPPED -> Tile.STATE_INACTIVE
+            state = if (look == TileLook.RUNNING) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            val image = if (look == TileLook.PAUSED) ServiceR.drawable.ic_paused else ServiceR.drawable.ic
+            icon = Icon.createWithResource(this@TileService, image)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                subtitle = when (look) {
+                    TileLook.RUNNING -> texts.running
+                    TileLook.PAUSED -> texts.suspended
+                    TileLook.STOPPED -> texts.notRunning
+                }
             }
             updateTile()
         }

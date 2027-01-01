@@ -127,6 +127,17 @@ void main() {
     expect(controller.getLineText(2), '    port: rules:');
   });
 
+  testWidgets('the keyboard neither corrects nor learns what is typed', (
+    tester,
+  ) async {
+    await pumpEditor(tester, CodeForgeController()..text = _document);
+    await focusEditor(tester);
+
+    final configuration = tester.testTextInput.setClientArgs!;
+    expect(configuration['autocorrect'], isFalse);
+    expect(configuration['enableIMEPersonalizedLearning'], isFalse);
+  });
+
   testWidgets('read-only opens no input connection and rejects edits', (
     tester,
   ) async {
@@ -143,6 +154,8 @@ void main() {
     controller.selection = TextSelection.collapsed(offset: controller.length);
     controller.insertAtCurrentCursor('x\ny');
     controller.backspace();
+    controller.replaceRange(0, 1, 'x');
+    controller.replaceText('replacement');
     await settle(tester, 2);
 
     expect(controller.text, _document);
@@ -1564,8 +1577,8 @@ void main() {
   });
 
   test('outdenting lines keeps the selection end on its own line', () {
-    final controller = CodeForgeController()..text = '\ta\n\tb\n\tc';
-    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 6);
+    final controller = CodeForgeController()..text = '  a\n  b\n  c';
+    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 9);
 
     controller.unindent();
 

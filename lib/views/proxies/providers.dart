@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'package:fl_clash/core/core.dart';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/common.dart';
 import 'package:fl_clash/models/core.dart';
 import 'package:fl_clash/models/profile.dart';
@@ -10,6 +12,7 @@ import 'package:fl_clash/pages/editor.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/core.dart';
+import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -18,9 +21,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class ExternalProvidersSliver extends ConsumerStatefulWidget {
+  final String title;
   final List<ExternalProvider> providers;
 
-  const ExternalProvidersSliver({super.key, required this.providers});
+  const ExternalProvidersSliver({
+    super.key,
+    required this.title,
+    required this.providers,
+  });
 
   @override
   ConsumerState<ExternalProvidersSliver> createState() =>
@@ -38,7 +46,9 @@ class _ExternalProvidersSliverState
     setState(() => _isUpdating = true);
     try {
       await Future.wait(
-        widget.providers.map((provider) async {
+        widget.providers.where((provider) => !provider.awaitsCore).map((
+          provider,
+        ) async {
           try {
             await proxiesAction.updateProvider(provider, showLoading: true);
           } catch (error) {
@@ -56,7 +66,6 @@ class _ExternalProvidersSliverState
         setState(() => _isUpdating = false);
       }
     }
-    proxiesAction.updateGroupsDebounce();
     dialogs.showFailures(messages);
   }
 
@@ -64,17 +73,18 @@ class _ExternalProvidersSliverState
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     final providers = widget.providers;
+    final isUpdatable = providers.any((provider) => !provider.awaitsCore);
     return SliverMainAxisGroup(
       slivers: [
         SliverToBoxAdapter(
           child: ListHeader(
-            title: appLocalizations.providers,
+            title: widget.title,
             actions: [
               IconButtonData(
                 glyph: AppGlyphs.sync,
                 tooltip: appLocalizations.update,
                 isLoading: _isUpdating,
-                onPressed: _updateProviders,
+                onPressed: isUpdatable ? _updateProviders : null,
               ),
             ],
           ),
@@ -153,17 +163,14 @@ class _ProviderItemState extends ConsumerState<ProviderItem> {
       () => proxiesAction.updateProvider(provider, showLoading: true),
       silence: false,
     );
-    proxiesAction.updateGroupsDebounce();
   }
 
   Future<void> _handleSideLoadProvider() async {
-    final proxiesAction = ref.read(proxiesActionProvider.notifier);
     await globalState.safeRun<void>(() async {
       final platformFile = await picker.pickerFile();
       if (platformFile == null) return;
-      await _sideLoadProvider(ref, provider, await platformFile.readBytes());
+      await _sideLoadProvider(ref, provider, await platformFile.readAsBytes());
     });
-    proxiesAction.updateGroupsDebounce();
   }
 
   void _handleEditProvider(BuildContext context) {
@@ -189,7 +196,7 @@ class _ProviderItemState extends ConsumerState<ProviderItem> {
           title: provider.name,
           load: isRuleSet
               ? () async =>
-                    CodeForgeDocument.fromText(await core.dumpRuleSet(path))
+                    CodeForgeDocument.fromText(await core.api.dumpRuleSet(path))
               : () => _openProviderText(path),
           schema: EditorSchema.provider,
         ),
@@ -223,7 +230,10 @@ class _ProviderItemState extends ConsumerState<ProviderItem> {
     );
   }
 
-  List<PopupMenuItem> _menuItems(BuildContext context) {
+  List<PopupMenuItem> _menuItems(
+    BuildContext context, {
+    required bool hasCore,
+  }) {
     final appLocalizations = context.appLocalizations;
     final subscriptionInfo = provider.subscriptionInfo;
     return [
@@ -231,32 +241,24 @@ class _ProviderItemState extends ConsumerState<ProviderItem> {
         PopupMenuItem(
           glyph: AppGlyphs.edit,
           label: appLocalizations.edit,
-          onPressed: () {
-            _handleEditProvider(context);
-          },
+          onPressed: hasCore ? () => _handleEditProvider(context) : null,
         ),
       if (_file == _ProviderFile.ruleSet)
         PopupMenuItem(
           glyph: AppGlyphs.eye,
           label: appLocalizations.preview,
-          onPressed: () {
-            _handlePreviewProvider(context);
-          },
+          onPressed: hasCore ? () => _handlePreviewProvider(context) : null,
         ),
       PopupMenuItem(
         glyph: AppGlyphs.upload,
         label: appLocalizations.upload,
-        onPressed: () {
-          _handleSideLoadProvider();
-        },
+        onPressed: hasCore ? _handleSideLoadProvider : null,
       ),
       if (_isSyncable)
         PopupMenuItem(
           glyph: AppGlyphs.sync,
           label: appLocalizations.sync,
-          onPressed: () {
-            _handleUpdateProvider();
-          },
+          onPressed: provider.awaitsCore ? null : _handleUpdateProvider,
         ),
       if (subscriptionInfo != null && subscriptionInfo.total > 0)
         PopupMenuItem(
@@ -270,11 +272,17 @@ class _ProviderItemState extends ConsumerState<ProviderItem> {
   @override
   Widget build(BuildContext context) {
     final isUpdating = ref.watch(isUpdatingProvider(provider.updatingKey));
-    final previewable = _file != _ProviderFile.binary;
+    final hasCore = ref.watch(coreHasConfigProvider);
+    final previewable = switch (_file) {
+      _ProviderFile.text => true,
+      _ProviderFile.ruleSet => hasCore,
+      _ProviderFile.binary => false,
+    };
     return ContextMenuRegion(
-      menuItems: isUpdating ? null : _menuItems(context),
+      menuItems: isUpdating ? null : _menuItems(context, hasCore: hasCore),
       child: _ExternalProviderItem(
         provider: provider,
+        hasCore: hasCore,
         isUpdating: isUpdating,
         onPressed: isUpdating || !previewable
             ? null
@@ -286,20 +294,40 @@ class _ProviderItemState extends ConsumerState<ProviderItem> {
 
 class _ExternalProviderItem extends StatelessWidget {
   final ExternalProvider provider;
+  final bool hasCore;
   final bool isUpdating;
   final VoidCallback? onPressed;
 
   const _ExternalProviderItem({
     required this.provider,
+    required this.hasCore,
     required this.isUpdating,
     this.onPressed,
   });
+
+  /// Only a Core counts the rules of a set.
+  String? _contentText(AppLocalizations appLocalizations) {
+    final count = provider.count;
+    return switch (provider) {
+      ExternalProvider(
+        vehicleType: 'HTTP',
+        hasFile: false,
+        :final awaitsCore,
+      ) =>
+        awaitsCore
+            ? appLocalizations.providerAwaitsStart
+            : appLocalizations.providerNotDownloaded,
+      ExternalProvider(kind: ProviderKind.proxy) =>
+        appLocalizations.proxiesCount(count, count.compact),
+      _ when hasCore => appLocalizations.rulesCount(count, count.compact),
+      _ => null,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     final count = provider.count;
-    final updateAt = provider.updateAt;
     final subscriptionInfo = provider.subscriptionInfo;
     final usage = subscriptionInfo?.usage;
     return DecorationListItem(
@@ -311,10 +339,10 @@ class _ExternalProviderItem extends StatelessWidget {
       ),
       subtitle: switch ((subscriptionInfo, usage)) {
         (final info?, final usage?) => _TrafficMeter(info: info, usage: usage),
-        _ => Text(switch (provider.type) {
-          'Proxy' => appLocalizations.proxiesCount(count, count.compact),
-          _ => appLocalizations.rulesCount(count, count.compact),
-        }),
+        _ => switch (_contentText(appLocalizations)) {
+          final text? => Text(text),
+          null => null,
+        },
       },
       trailing: AnimatedSwitcher(
         duration: context.motionDuration(commonDuration),
@@ -326,9 +354,7 @@ class _ExternalProviderItem extends StatelessWidget {
             ? const ActivityIndicator(key: ValueKey('loading'), size: 24)
             : LastUpdateTimeText(
                 key: const ValueKey('time'),
-                lastUpdateDate: updateAt.microsecondsSinceEpoch > 0
-                    ? updateAt
-                    : null,
+                lastUpdateDate: provider.hasFile ? provider.updateAt : null,
                 compact: true,
                 style: context.listCaptionStyle,
               ),
@@ -345,13 +371,12 @@ class _TrafficMeter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final used = info.upload + info.download;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
       children: [
         Text(
-          '${used.traffic.show} / ${info.total.traffic.show}',
+          '${info.used.traffic.show} / ${info.total.traffic.show}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -415,13 +440,11 @@ Future<void> _sideLoadProvider(
   ExternalProvider provider,
   List<int> bytes,
 ) async {
-  final path = provider.path;
-  if (path == null) return;
+  if (provider.path == null) return;
   final data = _decodeProviderFile(bytes);
   await ref
       .read(proxiesActionProvider.notifier)
       .sideLoadExternalProvider(provider, data, showLoading: true);
-  await File(path).safeWriteAsBytes(bytes);
 }
 
 class _EditProviderView extends ConsumerStatefulWidget {
@@ -435,41 +458,18 @@ class _EditProviderView extends ConsumerStatefulWidget {
 }
 
 class _EditProviderViewState extends ConsumerState<_EditProviderView> {
-  Future<void> _handleSave(BuildContext context, EditorContent content) async {
-    final proxiesAction = ref.read(proxiesActionProvider.notifier);
-    final saved = await globalState.safeRun<bool>(() async {
-      await _sideLoadProvider(ref, widget.provider, await content.readBytes());
-      return true;
-    }, silence: false);
-    if (saved != true) {
-      return;
-    }
-    proxiesAction.updateGroupsDebounce();
-    if (context.mounted) {
-      Navigator.of(context).pop();
-    }
-  }
-
-  Future<bool> _handlePop(BuildContext context, EditorContent content) async {
-    final res = await dialogs.showSaveChanges(title: widget.provider.name);
-    if (res == null) {
-      return false;
-    }
-    if (!res || !context.mounted) {
-      return true;
-    }
-    unawaited(_handleSave(context, content));
-    return false;
-  }
-
   @override
   Widget build(BuildContext context) {
     return EditorPage(
       title: widget.provider.name,
       load: () => _openProviderText(widget.path),
       schema: EditorSchema.provider,
-      onSave: (context, _, content) => _handleSave(context, content),
-      onPop: (context, _, content) => _handlePop(context, content),
+      confirmSave: () => dialogs.showSaveChanges(title: widget.provider.name),
+      onSave: (_, content) => globalState.safeRun(() async {
+        final bytes = await content.readBytes();
+        await _sideLoadProvider(ref, widget.provider, bytes);
+        return const EditorSaved();
+      }, silence: false),
     );
   }
 }

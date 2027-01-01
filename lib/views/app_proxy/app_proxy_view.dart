@@ -100,7 +100,7 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
   }
 
   Future<void> _loadOnArrival() async {
-    await whenNothingAnimates(besides: 1);
+    await whenNothingAnimates();
     if (mounted) {
       _startAutoRefresh();
       await ref.read(appProxyProvider.notifier).refreshProcesses();
@@ -169,9 +169,15 @@ class _AppProxyViewState extends ConsumerState<AppProxyView>
     final activeRules =
         ref.watch(appProxyActiveRulesProvider).value ?? const <Rule>[];
     final currentProfile = ref.watch(currentProfileProvider);
-    final filteredRules = ref.watch(filteredGlobalRulesProvider);
     final groups = ref.watch(groupsProvider);
     final availableGroups = [for (final group in groups) group.name];
+    final filteredRules = [
+      for (final rule in activeRules)
+        if (!rule.customExit &&
+            !RuleTarget.ruleTargets.contains((rule.ruleTarget ?? '').trim()) &&
+            !availableGroups.contains((rule.ruleTarget ?? '').trim()))
+          rule,
+    ];
     final resolvedMainExit = resolveActiveMainExitDisplay(
       profile: currentProfile,
       availableGroups: availableGroups,

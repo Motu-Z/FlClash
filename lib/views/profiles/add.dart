@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/pages/scan.dart';
-import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/profiles/custom/custom.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -32,7 +32,7 @@ class AddProfileMenu extends ConsumerWidget {
       return;
     }
     if (context.mounted) {
-      await whenRouteUncovered(context);
+      await whenRouteSettled(context);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(profilesAction.addProfileFromLink(url));
@@ -65,7 +65,7 @@ class AddProfileMenu extends ConsumerWidget {
     switch (res) {
       case null:
         return;
-      case [final single]:
+      case final NamedUrl single:
         unawaited(
           profilesAction.addProfileFromLink(
             single.url,
@@ -73,26 +73,15 @@ class AddProfileMenu extends ConsumerWidget {
             ageSecretKey: single.ageSecretKey,
           ),
         );
-      default:
-        unawaited(
-          profilesAction.addProfilesFromLinks([
-            for (final item in res) item.url,
-          ]),
-        );
+      case UrlBatch(:final urls):
+        unawaited(profilesAction.addProfilesFromLinks(urls));
     }
   }
 
   Future<void> _toSendFromPhone(WidgetRef ref) async {
     final profilesAction = ref.read(profilesActionProvider.notifier);
-    if (!(await app?.requestLocalNetworkPermission() ?? true)) {
-      final appLocalizations = currentAppLocalizations;
-      final res = await dialogs.showMessage(
-        message: TextSpan(text: appLocalizations.sendFromPhonePermissionDenied),
-        confirmText: appLocalizations.settings,
-      );
-      if (res == true) {
-        await app?.openAppSettings();
-      }
+    final systemAction = ref.read(systemActionProvider.notifier);
+    if (!await systemAction.ensureLocalNetworkPermission()) {
       return;
     }
     final link = await dialogs.showCommonDialog<String>(
@@ -112,10 +101,15 @@ class AddProfileMenu extends ConsumerWidget {
     }
   }
 
-  void _toAddCustom(BuildContext context, WidgetRef ref) {
-    final profileId = ref
-        .read(profilesActionProvider.notifier)
-        .addCustomProfile(context.appLocalizations.unnamed);
+  Future<void> _toAddCustom(BuildContext context, WidgetRef ref) async {
+    final profilesAction = ref.read(profilesActionProvider.notifier);
+    final label = context.appLocalizations.unnamed;
+    final profileId = await globalState.safeRun(
+      () => profilesAction.addCustomProfile(label),
+    );
+    if (profileId == null || !context.mounted) {
+      return;
+    }
     unawaited(
       BaseNavigator.push(
         context,

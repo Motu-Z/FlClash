@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -13,6 +12,8 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'resource_list.dart';
+
 class IconSetsView extends ConsumerStatefulWidget {
   const IconSetsView({super.key});
 
@@ -21,15 +22,9 @@ class IconSetsView extends ConsumerStatefulWidget {
 }
 
 class _IconSetsViewState extends ConsumerState<IconSetsView> {
-  late final IconSetsAction _iconSetsAction;
+  late final _iconSetsAction = ref.read(iconSetsActionProvider.notifier);
 
-  @override
-  void initState() {
-    super.initState();
-    _iconSetsAction = ref.read(iconSetsActionProvider.notifier);
-  }
-
-  Future<void> _run(FutureOr<IconSet> Function() task, {String? title}) {
+  Future<void> _run(Future<void> Function() task, {String? title}) {
     return globalState.loadingRun(task, title: title, tag: LoadingTag.iconSets);
   }
 
@@ -41,24 +36,19 @@ class _IconSetsViewState extends ConsumerState<IconSetsView> {
     if (res == null || !mounted) {
       return;
     }
+    final systemAction = ref.read(systemActionProvider.notifier);
+    if (!await systemAction.allowsLocalNetwork([res.url]) || !mounted) {
+      return;
+    }
     await _run(() => _iconSetsAction.importUrl(res.url, name: res.label));
   }
 
   Future<void> _handleImportFromFile() async {
-    final file = await globalState.safeRun(picker.pickerFile);
-    if (file == null) {
+    final file = await globalState.safeRun(picker.pickFileBytes);
+    if (file == null || !mounted) {
       return;
     }
-    final bytes = await file.readBytes();
-    if (!mounted) {
-      return;
-    }
-    await _run(
-      () => _iconSetsAction.importContent(
-        file.name,
-        utf8.decode(bytes, allowMalformed: true),
-      ),
-    );
+    await _run(() => _iconSetsAction.importContent(file.name, file.bytes));
   }
 
   Future<void> _handleEditOptions(IconSet iconSet) async {
@@ -76,9 +66,7 @@ class _IconSetsViewState extends ConsumerState<IconSetsView> {
         ),
       );
       if (name != null && mounted) {
-        ref
-            .read(iconSetsProvider.notifier)
-            .put(iconSet.copyWith(name: name.trim()));
+        await _run(() => _iconSetsAction.edit(iconSet, name.trim()));
       }
       return;
     }
@@ -91,26 +79,23 @@ class _IconSetsViewState extends ConsumerState<IconSetsView> {
     if (res == null || !mounted) {
       return;
     }
-    final next = iconSet.copyWith(
-      name: res.label.isNotEmpty ? res.label : iconSet.name,
-      url: res.url,
-    );
-    if (next.url == iconSet.url) {
-      ref.read(iconSetsProvider.notifier).put(next);
+    final url = res.url == iconSet.url ? null : res.url;
+    final systemAction = ref.read(systemActionProvider.notifier);
+    if (!await systemAction.allowsLocalNetwork([?url]) || !mounted) {
       return;
     }
-    await _run(() => _iconSetsAction.sync(next), title: next.name);
+    await _run(
+      () => _iconSetsAction.edit(iconSet, res.label, url: url),
+      title: res.label.isEmpty ? iconSet.name : res.label,
+    );
   }
 
   Future<void> _handleDelete(IconSet iconSet) async {
     final appLocalizations = context.appLocalizations;
-    final res = await dialogs.showMessage(
-      title: appLocalizations.tip,
-      message: TextSpan(text: appLocalizations.deleteTip(iconSet.name)),
-      destructive: true,
-      confirmText: appLocalizations.delete,
+    final confirmed = await dialogs.confirmDelete(
+      appLocalizations.deleteTip(iconSet.name),
     );
-    if (res == true && mounted) {
+    if (confirmed && mounted) {
       ref.read(iconSetsProvider.notifier).del(iconSet.id);
     }
   }
@@ -189,71 +174,21 @@ class _IconSetsViewState extends ConsumerState<IconSetsView> {
     );
   }
 
-  Widget _buildContent(List<IconSet> iconSets, {required bool loading}) {
-    final appLocalizations = context.appLocalizations;
-    return NullStatusSwitcher(
-      isLoading: loading,
-      isEmpty: iconSets.isEmpty,
-      nullStatus: NullStatus(
-        label: appLocalizations.nullTip(appLocalizations.iconSets),
-        illustration: NullStatusIllustration.icons,
-      ),
-      child: PrismReorderableListView(
-        padding: context.listInsets
-            .page(top: 16, bottom: 16)
-            .copyWith(
-              top: context.contentTopPadding,
-              bottom: 16 + context.bottomInset,
-            ),
-        itemCount: iconSets.length,
-        itemBuilder: (_, index) => _buildItem(iconSets, index),
-        proxyDecorator: (_, index, animation) {
-          return commonProxyDecorator(
-            _buildItem(iconSets, index),
-            index,
-            animation,
-          );
-        },
-        onReorderItem: ref.read(iconSetsProvider.notifier).order,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
-    final state = ref.watch(iconSetsProvider);
-    final iconSets = state.value ?? [];
-    return Scaffold(
-      canSort: iconSets.length > 1,
-      isLoading: ref.watch(loadingProvider(LoadingTag.iconSets)),
-      actions: [
-        PopupAnchor(
-          targetBuilder: (open) {
-            return IconButton(
-              tooltip: appLocalizations.add,
-              onPressed: open,
-              icon: const GlyphIcon(AppGlyphs.addCircle),
-            );
-          },
-          popupBuilder: (_) => PopupMenu(
-            items: [
-              PopupMenuItem(
-                glyph: AppGlyphs.cloudDownload,
-                label: appLocalizations.importUrl,
-                onPressed: _handleImportFromUrl,
-              ),
-              PopupMenuItem(
-                glyph: AppGlyphs.importFile,
-                label: appLocalizations.importFile,
-                onPressed: _handleImportFromFile,
-              ),
-            ],
-          ),
-        ),
-      ],
-      body: _buildContent(iconSets, loading: state.isLoading),
+    return ResourceListPage(
       title: appLocalizations.iconSets,
+      loadingTag: LoadingTag.iconSets,
+      state: ref.watch(iconSetsProvider),
+      nullStatus: NullStatus(
+        illustration: NullStatusIllustration.icons,
+        label: appLocalizations.nullTip(appLocalizations.iconSets),
+      ),
+      onImportUrl: _handleImportFromUrl,
+      onImportFile: _handleImportFromFile,
+      itemBuilder: _buildItem,
+      onReorder: ref.read(iconSetsProvider.notifier).order,
     );
   }
 }

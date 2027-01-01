@@ -1,6 +1,8 @@
-import 'package:fl_clash/common/compute.dart';
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:freezed_annotation/freezed_annotation.dart'
+    show EqualUnmodifiableListView;
 import 'package:test/test.dart';
 
 void main() {
@@ -29,7 +31,7 @@ void main() {
       final groups = [
         const Group(
           name: 'auto',
-          type: GroupType.URLTest,
+          type: GroupType.Selector,
           all: [
             Proxy(name: 'proxy-a', type: 'ss'),
             Proxy(name: 'proxy-b', type: 'ss'),
@@ -60,7 +62,7 @@ void main() {
         ),
         const Group(
           name: 'group-b',
-          type: GroupType.URLTest,
+          type: GroupType.Selector,
           testUrl: 'http://test-b.com',
           all: [Proxy(name: 'proxy-leaf', type: 'ss')],
         ),
@@ -139,7 +141,7 @@ void main() {
       final groups = [
         const Group(
           name: 'auto',
-          type: GroupType.URLTest,
+          type: GroupType.Selector,
           all: [Proxy(name: 'proxy-a', type: 'ss')],
         ),
       ];
@@ -172,7 +174,7 @@ void main() {
       final groups = [
         const Group(
           name: 'auto',
-          type: GroupType.URLTest,
+          type: GroupType.Selector,
           testUrl: 'http://group-test.com',
           all: [Proxy(name: 'proxy-a', type: 'ss')],
         ),
@@ -194,7 +196,7 @@ void main() {
       final groups = [
         const Group(
           name: 'auto',
-          type: GroupType.URLTest,
+          type: GroupType.Selector,
           all: [Proxy(name: 'proxy-a', type: 'ss')],
         ),
       ];
@@ -272,7 +274,8 @@ void main() {
         defaultTestUrl: 'http://test.com',
       );
       final names = result[0].all.map((p) => p.name).toList();
-      expect(names.indexOf('proxy-b'), lessThan(names.indexOf('proxy-a')));
+      expect(names, ['proxy-b', 'proxy-a', 'proxy-c']);
+      expect(result[0].all, isA<EqualUnmodifiableListView<Proxy>>());
     });
 
     test('preserves group count in result', () {
@@ -305,13 +308,9 @@ void main() {
       expect(group.getCurrentSelectedName('proxy-input'), 'proxy-fast');
     });
 
-    test('URLTest group falls back to proxyName when now is null', () {
+    test('URLTest group has none until a Core says so, whatever is pinned', () {
       const group = Group(name: 'auto', type: GroupType.URLTest);
-      expect(group.getCurrentSelectedName('proxy-input'), 'proxy-input');
-    });
-
-    test('URLTest group returns empty when both now and proxyName empty', () {
-      const group = Group(name: 'auto', type: GroupType.URLTest);
+      expect(group.getCurrentSelectedName('proxy-pinned'), '');
       expect(group.getCurrentSelectedName(''), '');
     });
 
@@ -389,6 +388,16 @@ void main() {
       ]);
     });
 
+    test('hands back the group itself when it hides nothing', () {
+      final groups = hide(
+        groups: [group],
+        delayMap: {
+          defaultTestUrl: {'fast': 120},
+        },
+      );
+      expect(groups.single, same(group));
+    });
+
     test('keeps a timed-out proxy while it is the selected one', () {
       final groups = hide(
         groups: [group],
@@ -402,6 +411,23 @@ void main() {
         'slow',
         'untested',
       ]);
+    });
+
+    test('keeps the pin of a group that has no pick without a Core', () {
+      final auto = group.copyWith(name: 'auto', type: GroupType.URLTest);
+      final delayMap = {
+        defaultTestUrl: {'slow': -1},
+      };
+      List<String> shown(Group group) => [
+        for (final proxy in hide(
+          groups: [group],
+          delayMap: delayMap,
+          selectedMap: {'auto': 'slow'},
+        ).single.all)
+          proxy.name,
+      ];
+      expect(shown(auto), ['fast', 'slow', 'untested']);
+      expect(shown(auto.copyWith(now: 'fast')), ['fast', 'untested']);
     });
 
     test('keeps built-in adapters a delay probe cannot reach', () {
@@ -433,6 +459,62 @@ void main() {
       ]);
     });
 
+    test('keeps a nested group even when delayMap times out its name', () {
+      const parent = Group(
+        name: 'sel',
+        type: GroupType.Selector,
+        all: [
+          Proxy(name: 'slow', type: 'ss'),
+          Proxy(name: 'nested', type: 'Selector'),
+        ],
+      );
+      const nested = Group(
+        name: 'nested',
+        type: GroupType.Selector,
+        all: [Proxy(name: 'leaf', type: 'ss')],
+      );
+      final groups = hide(
+        groups: [parent, nested],
+        delayMap: {
+          defaultTestUrl: {'slow': -1, 'nested': -1},
+        },
+      );
+      expect(groups.first.all.map((proxy) => proxy.name), ['nested']);
+    });
+
+    test('drops an unavailable proxy untested unless it is selected', () {
+      final groups = [
+        group.copyWith(
+          all: [
+            ...group.all,
+            const Proxy(name: 'bad', type: 'ss', unavailable: 'why'),
+          ],
+        ),
+      ];
+      for (final delayMap in <DelayMap>[
+        {},
+        {
+          defaultTestUrl: {'fast': 120},
+        },
+      ]) {
+        List<String> shown(Map<String, String> selectedMap) => [
+          for (final proxy in hide(
+            groups: groups,
+            delayMap: delayMap,
+            selectedMap: selectedMap,
+          ).single.all)
+            proxy.name,
+        ];
+        expect(shown(const {}), ['fast', 'slow', 'untested']);
+        expect(shown(const {'sel': 'bad'}), [
+          'fast',
+          'slow',
+          'untested',
+          'bad',
+        ]);
+      }
+    });
+
     test("reads a group's own test url", () {
       const withTestUrl = Group(
         name: 'sel',
@@ -460,6 +542,30 @@ void main() {
           },
         ).single.all.map((proxy) => proxy.name),
         ['fast'],
+      );
+    });
+
+    test('keeps the whole group when every proxy timed out', () {
+      final groups = hide(
+        groups: [group],
+        delayMap: {
+          defaultTestUrl: {'fast': -1, 'slow': -1, 'untested': -1},
+        },
+      );
+      expect(groups.single, same(group));
+    });
+
+    test('returns the input list when delayMap has no timed-out entries', () {
+      final input = [group];
+      expect(hide(groups: input, delayMap: const {}), same(input));
+      expect(
+        hide(
+          groups: input,
+          delayMap: const {
+            defaultTestUrl: {'fast': 40, 'slow': 80},
+          },
+        ),
+        same(input),
       );
     });
   });

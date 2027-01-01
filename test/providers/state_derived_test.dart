@@ -1,19 +1,16 @@
-import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/common/app_ports.dart';
-import 'package:fl_clash/common/cidr.dart';
 import 'package:fl_clash/common/constant.dart';
-import 'package:fl_clash/common/mitm_network.dart';
-import 'package:fl_clash/common/system.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/database.dart';
-import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/views/navigation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:freezed_annotation/freezed_annotation.dart'
+    show EqualUnmodifiableListView;
 import 'package:prism_ui/prism_ui.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -143,9 +140,9 @@ void main() {
     container
         .read(patchClashConfigProvider.notifier)
         .update((state) => state.copyWith(testUrl: testUrl));
-    container
-        .read(delayDataSourceProvider.notifier)
-        .setDelay(const Delay(url: testUrl, name: 'slow', value: -1));
+    container.read(delayDataSourceProvider.notifier).setDelays([
+      const Delay(url: testUrl, name: 'slow', value: -1),
+    ]);
 
     expect(
       container.read(visibleGroupsStateProvider).value.single.all,
@@ -207,18 +204,18 @@ void main() {
     setGroup('a');
     expect(visibleNames(), ['a', 'b', 'c']);
 
-    container
-        .read(delayDataSourceProvider.notifier)
-        .setDelay(const Delay(url: testUrl, name: 'b', value: -1));
+    container.read(delayDataSourceProvider.notifier).setDelays([
+      const Delay(url: testUrl, name: 'b', value: -1),
+    ]);
     setGroup('c');
     expect(visibleNames(), ['a', 'b', 'c']);
 
     container.read(sortNumProvider.notifier).add();
     expect(visibleNames(), ['a', 'c']);
 
-    container
-        .read(delayDataSourceProvider.notifier)
-        .setDelay(const Delay(url: testUrl, name: 'c', value: -1));
+    container.read(delayDataSourceProvider.notifier).setDelays([
+      const Delay(url: testUrl, name: 'c', value: -1),
+    ]);
     setGroup('a');
     expect(visibleNames(), ['a', 'c']);
 
@@ -255,9 +252,9 @@ void main() {
         .read(patchClashConfigProvider.notifier)
         .update((state) => state.copyWith(testUrl: testUrl));
     for (final node in nodes) {
-      container
-          .read(delayDataSourceProvider.notifier)
-          .setDelay(Delay(url: testUrl, name: node.name, value: -1));
+      container.read(delayDataSourceProvider.notifier).setDelays([
+        Delay(url: testUrl, name: node.name, value: -1),
+      ]);
     }
     container
         .read(proxiesStyleSettingProvider.notifier)
@@ -299,9 +296,9 @@ void main() {
     container
         .read(patchClashConfigProvider.notifier)
         .update((state) => state.copyWith(testUrl: testUrl));
-    container
-        .read(delayDataSourceProvider.notifier)
-        .setDelay(const Delay(url: testUrl, name: 'b', value: -1));
+    container.read(delayDataSourceProvider.notifier).setDelays([
+      const Delay(url: testUrl, name: 'b', value: -1),
+    ]);
     container
         .read(proxiesStyleSettingProvider.notifier)
         .update((state) => state.copyWith(hideTimeoutProxies: true));
@@ -346,8 +343,8 @@ void main() {
         .read(proxiesStyleSettingProvider.notifier)
         .update((state) => state.copyWith(hideTimeoutProxies: true));
     final delays = container.read(delayDataSourceProvider.notifier);
-    delays.setDelay(const Delay(url: testUrl, name: 'HK 01', value: -1));
-    delays.setDelay(const Delay(url: testUrl, name: 'HK 02', value: -1));
+    delays.setDelays([const Delay(url: testUrl, name: 'HK 01', value: -1)]);
+    delays.setDelays([const Delay(url: testUrl, name: 'HK 02', value: -1)]);
 
     List<String> names(String query) => [
       for (final proxy
@@ -358,9 +355,242 @@ void main() {
     expect(names(''), ['JP']);
     expect(names('hk'), ['HK 01', 'HK 02']);
 
-    delays.setDelay(const Delay(url: testUrl, name: 'HK 02', value: 80));
+    delays.setDelays([const Delay(url: testUrl, name: 'HK 02', value: 80)]);
     container.read(sortNumProvider.notifier).add();
     expect(names('hk'), ['HK 02']);
+  });
+
+  test('search narrows, widens, and refreshes when groups change', () {
+    container
+        .read(groupsProvider.notifier)
+        .update(
+          (_) => const [
+            Group(
+              name: 'Proxy',
+              type: GroupType.Selector,
+              hidden: false,
+              all: [
+                Proxy(name: 'HK 01', type: 'ss'),
+                Proxy(name: 'HK 02', type: 'vmess'),
+                Proxy(name: 'JP', type: 'ss'),
+              ],
+            ),
+          ],
+        );
+    container
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith(mode: Mode.rule));
+
+    List<String> names(String query) => [
+      for (final proxy
+          in container.read(filterGroupsStateProvider(query)).value.single.all)
+        proxy.name,
+    ];
+
+    expect(names('h'), ['HK 01', 'HK 02']);
+    expect(names('HK'), ['HK 01', 'HK 02']);
+    expect(names('hk vmess'), ['HK 02']);
+    expect(names('hk'), ['HK 01', 'HK 02']);
+
+    container
+        .read(groupsProvider.notifier)
+        .update(
+          (_) => const [
+            Group(
+              name: 'Proxy',
+              type: GroupType.Selector,
+              hidden: false,
+              all: [Proxy(name: 'HK 09', type: 'ss')],
+            ),
+          ],
+        );
+    expect(names('hk'), ['HK 09']);
+  });
+
+  test('currentGroupsState preserves stable list identity across reads', () {
+    final shared = EqualUnmodifiableListView<Proxy>(const [
+      Proxy(name: 'Leaf A', type: 'ss'),
+      Proxy(name: 'Leaf B', type: 'ss'),
+    ]);
+    container
+        .read(groupsProvider.notifier)
+        .update(
+          (_) => [
+            Group(
+              name: 'Proxy',
+              type: GroupType.Selector,
+              hidden: false,
+              now: 'Leaf A',
+              all: shared,
+            ),
+          ],
+        );
+    container
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith(mode: Mode.rule));
+
+    final state = container.read(currentGroupsStateProvider);
+    expect(identical(state.value, state.value), isTrue);
+    expect(identical(state.value.single.all, shared), isTrue);
+  });
+
+  test('the navigation learns of proxies without keeping the groups shown', () {
+    container.read(initProvider.notifier).value = true;
+    container
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith(mode: Mode.rule));
+    container
+        .read(groupsProvider.notifier)
+        .update(
+          (_) => const [
+            Group(name: 'Hidden', type: GroupType.Selector, hidden: true),
+          ],
+        );
+    final subscription = container.listen(
+      navigationItemsStateProvider,
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+    bool listsProxies() => subscription.read().value.any(
+      (item) => item.label == PageLabel.proxies && item.modes.isNotEmpty,
+    );
+
+    expect(listsProxies(), isFalse);
+    container
+        .read(groupsProvider.notifier)
+        .update(
+          (groups) => [
+            ...groups,
+            const Group(name: 'Shown', type: GroupType.Selector, hidden: false),
+          ],
+        );
+    expect(listsProxies(), isTrue);
+    expect(container.read(currentGroupsStateProvider.exists), isFalse);
+  });
+
+  group('the dock while the app starts', () {
+    Group group(String name, {bool hidden = false}) =>
+        Group(name: name, type: GroupType.Selector, hidden: hidden);
+
+    ({ProviderContainer container, List<List<PageLabel>> dock}) startUp({
+      Mode mode = Mode.rule,
+    }) {
+      final started = ProviderContainer(
+        overrides: [
+          appSettingProvider.overrideWithBuild(
+            (_, _) => const AppSettingProps(openLogs: true),
+          ),
+          patchClashConfigProvider.overrideWithBuild(
+            (_, _) => defaultClashConfig.copyWith(mode: mode),
+          ),
+          profilesProvider.overrideWith(
+            () => TestProfiles([Profile.normal(label: 'saved')]),
+          ),
+        ],
+      );
+      addTearDown(started.dispose);
+      started.read(viewSizeProvider.notifier).value = const Size(400, 800);
+      final dock = <List<PageLabel>>[];
+      started.listen(currentNavigationItemsStateProvider, (_, next) {
+        dock.add([for (final item in next.value) item.label]);
+      }, fireImmediately: true);
+      return (container: started, dock: dock);
+    }
+
+    test('keeps the proxies item from the saved profile until init ends, by '
+        'which time the groups are in', () async {
+      final run = startUp();
+      expect(run.dock.single, contains(PageLabel.proxies));
+
+      await pumpEventQueue();
+      run.container.read(groupsProvider.notifier).value = [group('Proxy')];
+      await pumpEventQueue();
+      run.container.read(initProvider.notifier).value = true;
+      await pumpEventQueue();
+
+      expect(
+        run.dock.every((items) => items.contains(PageLabel.proxies)),
+        isTrue,
+      );
+      expect(run.dock.last, run.dock.first);
+    });
+
+    test('keeps the proxies item where no group could be listed', () async {
+      final run = startUp();
+      run.container.read(initProvider.notifier).value = true;
+      await pumpEventQueue();
+      run.container.read(groupsFailureProvider.notifier).value = 'refused';
+      await pumpEventQueue();
+
+      expect(
+        run.dock.every((items) => items.contains(PageLabel.proxies)),
+        isTrue,
+      );
+    });
+
+    test('never shows the proxies item in direct mode', () async {
+      final run = startUp(mode: Mode.direct);
+
+      await pumpEventQueue();
+      run.container.read(initProvider.notifier).value = true;
+      await pumpEventQueue();
+      run.container.read(groupsProvider.notifier).value = [group('Proxy')];
+      await pumpEventQueue();
+
+      expect(
+        run.dock.any((items) => items.contains(PageLabel.proxies)),
+        isFalse,
+      );
+    });
+
+    test('a rejected config, for which the core reports only the hidden '
+        'GLOBAL, hides the proxies item in rule mode once init ends', () async {
+      final run = startUp();
+
+      await pumpEventQueue();
+      run.container.read(groupsProvider.notifier).value = [
+        group('GLOBAL', hidden: true),
+      ];
+      await pumpEventQueue();
+      expect(run.dock.last, contains(PageLabel.proxies));
+      run.container.read(initProvider.notifier).value = true;
+      await pumpEventQueue();
+
+      expect(run.dock.map((items) => items.contains(PageLabel.proxies)), [
+        true,
+        false,
+      ]);
+    });
+
+    for (final (mode, kept) in [(Mode.rule, false), (Mode.global, true)]) {
+      test('switching to a config without groups, for which the core reports '
+          'only GLOBAL, ${kept ? 'keeps' : 'drops'} the proxies item in '
+          '${mode.name} mode', () async {
+        final run = startUp(mode: mode);
+        run.container.read(initProvider.notifier).value = true;
+        run.container.read(groupsProvider.notifier).value = [group('Proxy')];
+        await pumpEventQueue();
+        expect(run.dock.last, contains(PageLabel.proxies));
+        run.dock.clear();
+
+        run.container.read(groupsProvider.notifier).value = [
+          group('GLOBAL', hidden: true),
+        ];
+        await pumpEventQueue();
+
+        expect(
+          run.dock.map((items) => items.contains(PageLabel.proxies)),
+          kept ? isEmpty : [false],
+        );
+        expect(
+          run.container
+              .read(currentNavigationItemsStateProvider)
+              .value
+              .any((item) => item.label == PageLabel.proxies),
+          kept,
+        );
+      });
+    }
   });
 
   test('navigation providers select items for width and current page', () {
@@ -397,6 +627,27 @@ void main() {
     expect(container.read(navigationStateProvider).currentIndex, 0);
   });
 
+  test('home pages keep desktop stacks only while the destination exists', () {
+    container.listen(homePagesProvider, (_, _) {});
+    final stacks = container.read(stackedDestinationsProvider.notifier);
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(openLogs: true));
+    stacks.setStacked(PageLabel.logs, true);
+    stacks.setStacked(PageLabel.tools, true);
+    container.read(viewSizeProvider.notifier).value = const Size(500, 800);
+    List<PageLabel> pages() => [
+      for (final item in container.read(homePagesProvider).value) item.label,
+    ];
+    expect(pages(), contains(PageLabel.logs));
+    expect(pages().where((label) => label == PageLabel.tools), hasLength(1));
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(openLogs: false));
+    expect(pages(), isNot(contains(PageLabel.logs)));
+    expect(container.read(stackedDestinationsProvider), {PageLabel.tools});
+  });
+
   test('requests joins the mobile bar only while HTTP is captured, and '
       'stays in the desktop sidebar either way', () {
     container
@@ -423,7 +674,7 @@ void main() {
               ),
             );
         final reason = 'decrypting: $enable, capturing: $capture';
-        final joinsBar = rsFeature && enable && capture;
+        final joinsBar = enable && capture;
 
         container
             .read(viewSizeProvider.notifier)
@@ -449,21 +700,46 @@ void main() {
     }
   });
 
-  test('layout and page state providers compose their dependencies', () {
-    final profile = Profile.normal(label: 'Primary');
-    _profiles(container).replace([profile]);
-    container.read(currentProfileIdProvider.notifier).update((_) => profile.id);
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(1000, 800));
-    container.read(sideWidthProvider.notifier).update((_) => 200);
+  test('usage leaves the desktop sidebar for the tools list while traffic '
+      'statistics are off', () {
+    final subscription = container.listen(
+      currentNavigationItemsStateProvider,
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+    List<PageLabel> bar() => [
+      for (final item in subscription.read().value) item.label,
+    ];
+    List<PageLabel> tools() => [
+      for (final item
+          in container.read(moreToolsSelectorStateProvider).navigationItems)
+        item.label,
+    ];
+    container.read(currentPageLabelProvider.notifier).toPage(PageLabel.usage);
 
-    final profiles = container.read(profilesStateProvider);
-    expect(profiles.profiles.single.label, 'Primary');
-    expect(profiles.currentProfileId, profile.id);
+    for (final recording in [true, false, true]) {
+      container
+          .read(appSettingProvider.notifier)
+          .update((state) => state.copyWith(trafficStatistics: recording));
+      final reason = 'recording: $recording';
 
-    final dashboard = container.read(dashboardStateProvider);
-    expect(dashboard.dashboardWidgets, isNotEmpty);
+      container
+          .read(viewSizeProvider.notifier)
+          .update((_) => const Size(1200, 800));
+      expect(bar().contains(PageLabel.usage), recording, reason: reason);
+      expect(tools().contains(PageLabel.usage), !recording, reason: reason);
+      expect(
+        container.read(shownPageLabelProvider),
+        recording ? PageLabel.usage : PageLabel.dashboard,
+        reason: reason,
+      );
+
+      container
+          .read(viewSizeProvider.notifier)
+          .update((_) => Size(maxMobileWidth.toDouble(), 800));
+      expect(bar(), isNot(contains(PageLabel.usage)), reason: reason);
+      expect(tools(), contains(PageLabel.usage), reason: reason);
+    }
   });
 
   test(
@@ -518,9 +794,6 @@ void main() {
       final tab = container.read(proxiesTabStateProvider);
       expect(tab.currentGroupName, 'Group B');
       expect(tab.groups.single.all.single.name, 'Gamma');
-      final controller = container.read(proxiesTabControllerStateProvider);
-      expect(controller.groupNames, ['Group B']);
-      expect(controller.currentGroupName, 'Group B');
     },
   );
 
@@ -556,131 +829,6 @@ void main() {
     expect(container.read(filterGroupsStateProvider('hk jp')).value, isEmpty);
   });
 
-  test('runtime, VPN, and tray states follow live state', () async {
-    container
-        .read(runTimeProvider.notifier)
-        .update((_) => DateTime(2026).millisecondsSinceEpoch);
-    container
-        .read(networkSettingProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            systemProxy: false,
-            bypassDomain: const ['localhost'],
-          ),
-        );
-    container
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            mixedPort: 8899,
-            mode: Mode.global,
-            tun: state.tun.copyWith(enable: true),
-          ),
-        );
-    container
-        .read(authorizedTunEnableProvider.notifier)
-        .update((_) => TunAuthorizationState.authorized);
-
-    final proxy = container.read(proxyStateProvider);
-    expect(proxy.isStart, isTrue);
-    expect(proxy.systemProxy, isFalse);
-    expect(proxy.bassDomain, ['localhost']);
-    expect(proxy.port, 8899);
-    expect(container.read(isStartProvider), isTrue);
-
-    final tray = container.read(trayStateProvider);
-    expect(tray.mode, Mode.global);
-    expect(tray.port, 8899);
-    expect(tray.tunEnable, isTrue);
-    expect(tray.isStart, isTrue);
-
-    final vpn = await container.read(vpnOptionsProvider.future);
-    expect(vpn.stack, container.read(patchClashConfigProvider).tun.stack.name);
-    expect(vpn.port, 8899);
-    expect(vpn.bypassDomain, ['localhost']);
-
-    container.read(excludeSSIDsProvider.notifier).update((_) => ['Office']);
-    container.read(currentSSIDProvider.notifier).update((_) => 'Office');
-    expect(container.read(suspendProvider), isTrue);
-    expect(container.read(proxyStateProvider).isStart, isFalse);
-  });
-
-  test('safe mode keeps every host integration off', () async {
-    loadAppLocalizations(const Locale('en'));
-    final scoped = ProviderContainer(
-      overrides: [
-        profilesProvider.overrideWith(TestProfiles.new),
-        safeModeProvider.overrideWithValue(true),
-      ],
-    );
-    addTearDown(scoped.dispose);
-    scoped.listen(sharedStateProvider, (_, _) {});
-    scoped.read(runTimeProvider.notifier).update((_) => 1);
-    scoped
-        .read(networkSettingProvider.notifier)
-        .update((state) => state.copyWith(systemProxy: true));
-    scoped
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(tun: state.tun.copyWith(enable: true)),
-        );
-    scoped
-        .read(authorizedTunEnableProvider.notifier)
-        .update((_) => TunAuthorizationState.authorized);
-    scoped
-        .read(vpnSettingProvider.notifier)
-        .update((state) => state.copyWith(enable: true, systemProxy: true));
-
-    scoped
-        .read(appSettingProvider.notifier)
-        .update((state) => state.copyWith(showTrayTitle: true));
-    scoped.listen(trayStateProvider, (_, _) {});
-    scoped
-        .read(hotKeyActionsProvider.notifier)
-        .update(
-          (_) => const [
-            HotKeyAction(
-              action: HotAction.view,
-              key: 1,
-              modifiers: {KeyboardModifier.control},
-            ),
-          ],
-        );
-
-    final tray = scoped.read(trayStateProvider);
-    expect(tray.safeMode, isTrue);
-    expect(tray.showTrayTitle, isTrue);
-    expect(tray.hotKeys.keys, [HotAction.view]);
-    expect(scoped.read(trayTitleStateProvider).showTrayTitle, isTrue);
-    await scoped.read(vpnOptionsProvider.future);
-    final vpnOptions = scoped.read(sharedStateProvider).vpnOptions!;
-    expect(vpnOptions.enable, isFalse);
-    expect(vpnOptions.systemProxy, isFalse);
-  });
-
-  test('the shared state tells the service whether MITM is on', () {
-    loadAppLocalizations(const Locale('en'));
-    final scoped = ProviderContainer(
-      overrides: [
-        profilesProvider.overrideWith(TestProfiles.new),
-        mitmModuleNetworkProvider.overrideWith(
-          (ref) async => const MitmNetwork(),
-        ),
-      ],
-    );
-    addTearDown(scoped.dispose);
-    scoped.listen(sharedStateProvider, (_, _) {});
-    expect(scoped.read(sharedStateProvider).mitm, isFalse);
-
-    scoped
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(mitm: state.mitm.copyWith(enable: true)),
-        );
-    expect(scoped.read(sharedStateProvider).mitm, isTrue);
-    expect(scoped.read(sharedStateProvider).toJson()['mitm'], isTrue);
-  });
-
   test('selection and delay providers resolve groups and profile state', () {
     final profile = Profile.normal().copyWith(
       selectedMap: {'Selector': 'Leaf'},
@@ -696,15 +844,13 @@ void main() {
     _profiles(container).replace([profile]);
     container.read(currentProfileIdProvider.notifier).update((_) => profile.id);
     container.read(groupsProvider.notifier).update((_) => groups);
-    container
-        .read(delayDataSourceProvider.notifier)
-        .setDelay(
-          const Delay(
-            name: 'Leaf',
-            url: 'https://www.gstatic.com/generate_204',
-            value: 42,
-          ),
-        );
+    container.read(delayDataSourceProvider.notifier).setDelays([
+      const Delay(
+        name: 'Leaf',
+        url: 'https://www.gstatic.com/generate_204',
+        value: 42,
+      ),
+    ]);
 
     expect(container.read(selectedMapProvider), {'Selector': 'Leaf'});
     expect(container.read(unfoldSetProvider), {'Selector'});
@@ -715,70 +861,6 @@ void main() {
       'Leaf',
     );
     expect(container.read(delayProvider(proxyName: 'Selector')), 42);
-  });
-
-  test('tray delays follow the listed groups and their test URLs', () {
-    const probeUrl = 'https://probe.example/204';
-    container
-        .read(groupsProvider.notifier)
-        .update(
-          (_) => const [
-            Group(
-              name: 'Selector',
-              type: GroupType.Selector,
-              hidden: false,
-              all: [
-                Proxy(name: 'Leaf', type: 'Direct'),
-                Proxy(name: 'Idle', type: 'Direct'),
-              ],
-            ),
-            Group(
-              name: 'Probe',
-              type: GroupType.URLTest,
-              hidden: false,
-              testUrl: probeUrl,
-              all: [Proxy(name: 'Leaf', type: 'Direct')],
-            ),
-          ],
-        );
-    container.read(delayDataSourceProvider.notifier)
-      ..setDelay(const Delay(name: 'Leaf', url: defaultTestUrl, value: 42))
-      ..setDelay(const Delay(name: 'Leaf', url: probeUrl, value: -1));
-
-    expect(container.read(trayDelaysProvider), {
-      'Selector': {'Leaf': 42},
-      'Probe': {'Leaf': -1},
-    });
-  });
-
-  test('tray hotkeys leave out bindings that cannot fire', () {
-    container.listen(trayStateProvider, (_, _) {});
-    container
-        .read(hotKeyActionsProvider.notifier)
-        .update(
-          (_) => const [
-            HotKeyAction(
-              action: HotAction.view,
-              key: 1,
-              modifiers: {KeyboardModifier.control},
-            ),
-            HotKeyAction(
-              action: HotAction.start,
-              key: 2,
-              modifiers: {KeyboardModifier.capsLock},
-            ),
-            HotKeyAction(
-              action: HotAction.tun,
-              key: 3,
-              modifiers: {KeyboardModifier.control},
-            ),
-          ],
-        );
-    container.read(hotKeyFailuresProvider.notifier).value = {
-      HotAction.tun: 'taken',
-    };
-
-    expect(container.read(trayStateProvider).hotKeys.keys, [HotAction.view]);
   });
 
   test('theme and simple derived providers cover fallback branches', () {
@@ -854,285 +936,15 @@ void main() {
       _profiles(container).replace([subscription, file, custom]);
 
       expect(container.read(profileProvidersProvider), {
-        'Sub': subscription.id,
-        'File': file.id,
+        'Sub': subscription,
+        'File': file,
       });
       expect(
-        await container.read(clashConfigProvider(custom.id).future),
-        const ClashConfig(),
+        await container.read(sourcePreviewProvider(custom.id).future),
+        isNull,
       );
     },
   );
-
-  test('shared state hands the VPN service the resolved route list', () async {
-    loadAppLocalizations(const Locale('en'));
-    container.listen(sharedStateProvider, (_, _) {});
-    container
-        .read(networkSettingProvider.notifier)
-        .update((state) => state.copyWith(bypassPrivateRoute: false));
-    container
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            tun: state.tun.copyWith(routeAddress: const ['10.0.0.0/8']),
-          ),
-        );
-    await container.read(vpnOptionsProvider.future);
-    expect(container.read(sharedStateProvider).vpnOptions?.routeAddress, [
-      '10.0.0.0/8',
-      '::/0',
-    ]);
-
-    container
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(tun: state.tun.copyWith(routeAddress: [])),
-        );
-    container
-        .read(networkSettingProvider.notifier)
-        .update((state) => state.copyWith(bypassPrivateRoute: true));
-    await container.read(vpnOptionsProvider.future);
-    expect(
-      container.read(sharedStateProvider).vpnOptions?.routeAddress,
-      subtractCidrs(const [], privateRouteAddress, wholeWhenEmpty: true),
-    );
-  });
-
-  test('modules add their routes and bypass domains to the VPN', () async {
-    final scoped = ProviderContainer(
-      overrides: [
-        profilesProvider.overrideWith(TestProfiles.new),
-        mitmModuleNetworkProvider.overrideWith(
-          (ref) async => const MitmNetwork(
-            routeAddress: ['172.16.0.0/12'],
-            routeExcludeAddress: MitmListEdit(
-              replace: true,
-              before: ['10.0.0.0/8'],
-            ),
-            bypassDomain: MitmListEdit(after: ['captive.test']),
-          ),
-        ),
-      ],
-    );
-    addTearDown(scoped.dispose);
-    scoped
-        .read(networkSettingProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            bypassPrivateRoute: false,
-            bypassDomain: const ['localhost'],
-          ),
-        );
-    var vpn = await scoped.read(vpnOptionsProvider.future);
-    expect(vpn.bypassDomain, ['localhost', 'captive.test']);
-    expect(vpn.routeAddress, isNot(contains('0.0.0.0/0')));
-    expect(vpn.routeAddress, contains('::/0'));
-
-    scoped
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            tun: state.tun.copyWith(routeAddress: const ['192.168.0.0/16']),
-          ),
-        );
-    vpn = await scoped.read(vpnOptionsProvider.future);
-    expect(
-      vpn.routeAddress,
-      unorderedEquals(['192.168.0.0/16', '172.16.0.0/12', '::/0']),
-    );
-  });
-
-  test('only the route lists recompute the VPN routes', () async {
-    final computed = <List<String>?>[];
-    container.listen(
-      vpnRouteAddressProvider,
-      (_, next) => computed.add(next.value),
-      fireImmediately: true,
-    );
-    await container.read(vpnRouteAddressProvider.future);
-    computed.clear();
-
-    container
-        .read(vpnSettingProvider.notifier)
-        .update((state) => state.copyWith(ipv6: !state.ipv6));
-    container
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            mixedPort: state.mixedPort + 1,
-            tun: state.tun.copyWith(mtu: state.tun.mtu - 1),
-          ),
-        );
-    await container.read(vpnOptionsProvider.future);
-    expect(computed, isEmpty);
-
-    container
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            tun: state.tun.copyWith(routeExcludeAddress: ['10.0.0.0/8']),
-          ),
-        );
-    await container.read(vpnRouteAddressProvider.future);
-    expect(computed.last, isNot(contains('0.0.0.0/0')));
-  });
-
-  test('shared state keeps the last routes while new ones compute', () async {
-    loadAppLocalizations(const Locale('en'));
-    container.listen(sharedStateProvider, (_, _) {});
-    container
-        .read(networkSettingProvider.notifier)
-        .update((state) => state.copyWith(bypassPrivateRoute: false));
-    container
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            tun: state.tun.copyWith(routeAddress: const ['10.0.0.0/8']),
-          ),
-        );
-    await container.read(vpnOptionsProvider.future);
-
-    container
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            tun: state.tun.copyWith(routeAddress: const ['172.16.0.0/12']),
-          ),
-        );
-    expect(container.read(sharedStateProvider).vpnOptions?.routeAddress, [
-      '10.0.0.0/8',
-      '::/0',
-    ]);
-
-    await container.read(vpnOptionsProvider.future);
-    expect(container.read(sharedStateProvider).vpnOptions?.routeAddress, [
-      '172.16.0.0/12',
-      '::/0',
-    ]);
-  });
-
-  // VpnService.setHttpProxy cannot carry credentials.
-  test('local authentication withholds the VPN system proxy', () async {
-    loadAppLocalizations(const Locale('en'));
-    container.listen(sharedStateProvider, (_, _) {});
-    await container.read(vpnOptionsProvider.future);
-    expect(container.read(sharedStateProvider).vpnOptions?.systemProxy, true);
-
-    container
-        .read(networkSettingProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            authentication: const AuthenticationProps(
-              enable: true,
-              username: 'user',
-              password: 'pass',
-            ),
-          ),
-        );
-    await container.read(vpnOptionsProvider.future);
-    expect(container.read(sharedStateProvider).vpnOptions?.systemProxy, false);
-    expect(container.read(updateParamsProvider).authentication, ['user:pass']);
-
-    container
-        .read(networkSettingProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            authentication: const AuthenticationProps(enable: false),
-          ),
-        );
-    await container.read(vpnOptionsProvider.future);
-    expect(container.read(sharedStateProvider).vpnOptions?.systemProxy, true);
-    expect(container.read(updateParamsProvider).authentication, isEmpty);
-  });
-
-  if (rsFeature) {
-    test('capture reaches the Core in its options, never by a re-apply', () {
-      container.listen(setupPatchProvider, (_, _) {});
-      container.listen(updateParamsProvider, (_, _) {});
-      final setup = container.read(setupPatchProvider);
-
-      container
-          .read(patchClashConfigProvider.notifier)
-          .update(
-            (state) => state.copyWith(mitm: state.mitm.copyWith(capture: true)),
-          );
-
-      expect(container.read(setupPatchProvider), setup);
-      expect(container.read(updateParamsProvider).options.mitmCapture, isTrue);
-    });
-  }
-
-  test('the setup patch changes only with what a re-apply carries', () {
-    container.listen(setupPatchProvider, (_, _) {});
-    final initial = container.read(setupPatchProvider);
-
-    container
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            mode: Mode.global,
-            mixedPort: 8899,
-            tun: state.tun.copyWith(enable: true),
-          ),
-        );
-    expect(container.read(setupPatchProvider), initial);
-
-    container
-        .read(patchClashConfigProvider.notifier)
-        .update((state) => state.copyWith(hosts: const {'a.test': '1.1.1.1'}));
-    final withHosts = container.read(setupPatchProvider);
-    expect(withHosts, isNot(initial));
-
-    container
-        .read(networkSettingProvider.notifier)
-        .update(
-          (state) => state.copyWith(appendSystemDns: !state.appendSystemDns),
-        );
-    final withSystemDns = container.read(setupPatchProvider);
-    expect(withSystemDns, isNot(withHosts));
-
-    container
-        .read(networkSettingProvider.notifier)
-        .update(
-          (state) =>
-              state.copyWith(bypassPrivateRoute: !state.bypassPrivateRoute),
-        );
-    expect(
-      container.read(setupPatchProvider),
-      system.isDesktop ? isNot(withSystemDns) : withSystemDns,
-    );
-  });
-
-  test('shared state carries the notification stop action switch', () async {
-    loadAppLocalizations(const Locale('en'));
-    container.listen(sharedStateProvider, (_, _) {});
-    expect(container.read(sharedStateProvider).showStopAction, true);
-
-    container
-        .read(appSettingProvider.notifier)
-        .update((state) => state.copyWith(showNotificationStopAction: false));
-    expect(container.read(sharedStateProvider).showStopAction, false);
-  });
-
-  test('shared state follows the locale whose messages are loaded', () async {
-    container.listen(sharedStateProvider, (_, _) {});
-    loadAppLocalizations(const Locale('en'));
-    container.read(loadedLocaleProvider.notifier).value = const Locale('en');
-    final en = container.read(sharedStateProvider);
-
-    loadAppLocalizations(const Locale('zh', 'CN'));
-    addTearDown(() => loadAppLocalizations(const Locale('en')));
-    expect(container.read(sharedStateProvider).stopText, en.stopText);
-
-    container.read(loadedLocaleProvider.notifier).value = const Locale(
-      'zh',
-      'CN',
-    );
-    final zh = container.read(sharedStateProvider);
-    expect(zh.stopText, isNot(en.stopText));
-    expect(zh.stopTip, isNot(en.stopTip));
-    expect(zh.startTip, isNot(en.startTip));
-  });
 }
 
 TestProfiles _profiles(ProviderContainer container) {

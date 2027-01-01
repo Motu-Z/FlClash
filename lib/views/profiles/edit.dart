@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:bridge/editor.dart' show EditorOpenError;
+import 'package:code_forge/code_forge/rope.dart' show Rope;
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/form/form.dart';
@@ -7,7 +9,6 @@ import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/pages/editor.dart';
 import 'package:fl_clash/providers/action.dart';
-import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -18,23 +19,40 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 enum _ProfileField { label, url, autoUpdateInterval }
 
+Future<void> showEditProfile(BuildContext context, Profile profile) =>
+    showExtend<void>(
+      context,
+      builder: (context) => SheetProvider.of(context)!.copyWith(
+        onClose: () => Navigator.maybePop(context),
+        child: EditProfileView(profile: profile),
+      ),
+    );
+
 class EditProfileView extends ConsumerStatefulWidget {
   final Profile profile;
+  @visibleForTesting
+  final Future<FileInfo?> Function(Profile profile)? fileInfoReader;
 
-  const EditProfileView({super.key, required this.profile});
+  const EditProfileView({
+    super.key,
+    required this.profile,
+    @visibleForTesting this.fileInfoReader,
+  });
 
   @override
   ConsumerState<EditProfileView> createState() => _EditProfileViewState();
 }
 
-class _EditProfileViewState extends ConsumerState<EditProfileView> {
+class _EditProfileViewState extends ConsumerState<EditProfileView>
+    with KeepsOpen<EditProfileView> {
   late final TextEditingController _labelController;
   late final TextEditingController _urlController;
   late final TextEditingController _ageSecretKeyController;
   late final TextEditingController _autoUpdateDurationController;
   late bool _autoUpdate;
-  Uint8List? _editedData;
+  late bool _trustInbounds;
   bool _attempted = false;
+  bool _saving = false;
   final _fileInfoNotifier = ValueNotifier<FileInfo?>(null);
   late SetupAction _setupAction;
   Uint8List? _fileData;
@@ -48,6 +66,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
       text: widget.profile.ageSecretKey,
     );
     _autoUpdate = widget.profile.autoUpdate;
+    _trustInbounds = widget.profile.trustInbounds;
     _autoUpdateDurationController = TextEditingController(
       text: widget.profile.autoUpdateDuration.inMinutes.toString(),
     );
@@ -56,9 +75,12 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   }
 
   Future<void> _updateFileInfo() async {
-    final file = await widget.profile.file;
-    final fileInfo = await file.getFileInfo();
-    if (!mounted) {
+    final reader = widget.fileInfoReader;
+    final fileInfo = reader != null
+        ? await reader(widget.profile)
+        : await (await widget.profile.file).getFileInfo() ??
+              const FileInfo(size: 0);
+    if (!mounted || _fileData != null) {
       return;
     }
     _fileInfoNotifier.value = fileInfo;
@@ -93,14 +115,13 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     if (!_autoUpdate) {
       return null;
     }
-    final interval = _autoUpdateDurationController.text;
-    if (interval.isEmpty) {
+    if (_autoUpdateDurationController.text.isEmpty) {
       return (
         field: _ProfileField.autoUpdateInterval,
         message: appLocalizations.profileAutoUpdateIntervalNullValidationDesc,
       );
     }
-    if ((int.tryParse(interval) ?? 0) <= 0) {
+    if (_interval == null) {
       return (
         field: _ProfileField.autoUpdateInterval,
         message:
@@ -110,13 +131,62 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     return null;
   }
 
-  void _handleChanged(String _) {
-    if (_attempted) {
-      setState(() {});
+  String get _ageSecretKey => _ageSecretKeyController.text.trim();
+
+  Duration? get _interval {
+    final minutes = int.tryParse(_autoUpdateDurationController.text);
+    return minutes != null && minutes > 0 ? Duration(minutes: minutes) : null;
+  }
+
+  bool get _hasChanges {
+    final profile = widget.profile;
+    return _fileData != null ||
+        _labelController.text != profile.label ||
+        _ageSecretKey != profile.ageSecretKey.trim() ||
+        _trustInbounds != profile.trustInbounds ||
+        _urlController.text != profile.url ||
+        _autoUpdate != profile.autoUpdate ||
+        _intervalChanged;
+  }
+
+  @override
+  bool get keepsOpen => _hasChanges || _saving;
+
+  bool get _intervalChanged {
+    final minutes = widget.profile.autoUpdateDuration.inMinutes;
+    final interval = _interval;
+    if (interval != null) return interval.inMinutes != minutes;
+    return _autoUpdate &&
+        widget.profile.type == ProfileType.url &&
+        _autoUpdateDurationController.text != '$minutes';
+  }
+
+  Future<void> _handleConfirm({bool ask = false}) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      if (ask) {
+        final l = context.appLocalizations;
+        final answer = await dialogs.showMessage(
+          title: l.tip,
+          message: TextSpan(
+            text: _fileData == null ? l.saveChanges : l.fileIsUpdate,
+          ),
+          cancelText: l.no,
+        );
+        if (!mounted || answer == null) return;
+        if (!answer) {
+          _close();
+          return;
+        }
+      }
+      await _save();
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
-  Future<void> _handleConfirm() async {
+  Future<void> _save() async {
     if (_issue(context.appLocalizations) != null) {
       setState(() {
         _attempted = true;
@@ -126,22 +196,22 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     final current =
         ref.read(profilesProvider).getProfile(widget.profile.id) ??
         widget.profile;
-    final interval = int.tryParse(_autoUpdateDurationController.text);
     var profile = current.copyWith(
       url: _urlController.text,
-      ageSecretKey: _ageSecretKeyController.text.trim(),
+      ageSecretKey: _ageSecretKey,
       label: _labelController.text,
       autoUpdate: _autoUpdate,
-      autoUpdateDuration: interval != null && interval > 0
-          ? Duration(minutes: interval)
-          : current.autoUpdateDuration,
+      trustInbounds: _trustInbounds,
+      autoUpdateDuration: _interval ?? current.autoUpdateDuration,
     );
     final profilesAction = ref.read(profilesActionProvider.notifier);
+    final systemAction = ref.read(systemActionProvider.notifier);
     final appLocalizations = context.appLocalizations;
     final hasUpdate =
         current.url != profile.url ||
         current.ageSecretKey != profile.ageSecretKey;
-    if (_fileData != null) {
+    final fileData = _fileData;
+    if (fileData != null) {
       if (profile.type == ProfileType.url && _autoUpdate) {
         final res = await dialogs.showMessage(
           title: appLocalizations.tip,
@@ -151,31 +221,35 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
           profile = profile.copyWith(autoUpdate: false);
         }
       }
-      final savedProfile = await globalState.safeRun(
-        () => profile.saveFile(
-          _fileData!,
-          validate: (path, key) =>
-              ref.read(coreHandlerProvider).validateProfile(path, key),
-        ),
-      );
-      if (savedProfile == null) {
-        return;
-      }
-      profilesAction.putProfile(savedProfile);
-    } else if (!hasUpdate) {
-      profilesAction.putProfile(profile);
-    } else {
+    }
+    final saved = await globalState.safeRun(() async {
+      await (fileData == null
+          ? profilesAction.saveProfile(profile)
+          : profilesAction.saveContent(profile, fileData));
+      return true;
+    });
+    if (saved == null) {
+      return;
+    }
+    if (hasUpdate &&
+        fileData == null &&
+        await systemAction.allowsLocalNetwork([profile.url])) {
       unawaited(
         globalState.safeRun(() async {
           await Future.delayed(commonDuration);
-          if (hasUpdate) {
-            await profilesAction.updateProfile(profile);
-          }
+          await profilesAction.updateProfile(profile);
         }),
       );
     }
-    if (mounted) {
+    if (mounted) _close();
+  }
+
+  void _close() {
+    final route = ModalRoute.of(context)!;
+    if (route.isCurrent) {
       Navigator.of(context).pop();
+    } else if (route.isActive) {
+      Navigator.of(context).removeRoute(route);
     }
   }
 
@@ -186,13 +260,19 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     });
   }
 
-  Future<void> _handleSaveEdit(BuildContext context, Uint8List data) async {
-    final issue = await globalState.safeRun(
-      () => ref
-          .read(profilesActionProvider.notifier)
-          .validateConfigWithData(data),
-      silence: false,
-    );
+  void _setTrustInbounds(bool value) {
+    if (_trustInbounds == value) return;
+    setState(() {
+      _trustInbounds = value;
+    });
+  }
+
+  Future<EditorSaved?> _validate(EditorContent content) async {
+    final data = await content.readBytes();
+    if (!mounted) return null;
+    final issue = await ref
+        .read(profilesActionProvider.notifier)
+        .validateConfigWithData(data);
     if (issue != null) {
       unawaited(
         dialogs.showAlert(
@@ -200,89 +280,75 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
           message: TextSpan(text: issue),
         ),
       );
-      return;
+      return null;
     }
-    if (context.mounted) {
-      Navigator.of(context).pop(data);
+    if (_fileData != null && await _matchesFile(data)) {
+      if (!mounted) return null;
+      setState(() => _fileData = null);
+      unawaited(_updateFileInfo());
+      return const EditorSaved();
+    }
+    return EditorSaved(data);
+  }
+
+  Future<bool> _matchesFile(Uint8List data) async {
+    Rope? disk;
+    Rope? draft;
+    try {
+      disk = await Rope.openFile((await widget.profile.file).path);
+      draft = await Rope.fromUtf8(data);
+      return draft.sameText(disk);
+    } on EditorOpenError {
+      return false;
+    } finally {
+      draft?.dispose();
+      disk?.dispose();
     }
   }
 
   Future<void> _editProfileFile() async {
+    if (_saving) return;
     final title = widget.profile.label.takeFirstValid([
       widget.profile.id.toString(),
     ]);
-    final editedData = _editedData;
+    final draft = _fileData;
     final editorPage = EditorPage(
       title: title,
-      load: () async => editedData != null
-          ? CodeForgeDocument.fromUtf8(editedData)
+      load: () async => draft != null
+          ? CodeForgeDocument.fromUtf8(draft)
           : openEditorFile(
               await appPath.getProfilePath(widget.profile.id.toString()),
             ),
-      onSave: (context, _, content) async {
-        final data = await content.readBytes();
-        if (context.mounted) {
-          await _handleSaveEdit(context, data);
-        }
-      },
-      onPop: (context, _, content) async {
-        final res = await dialogs.showMessage(
-          title: title,
-          message: TextSpan(text: context.appLocalizations.hasCacheChange),
-        );
-        if (res != true || !context.mounted) {
-          return true;
-        }
-        final data = await content.readBytes();
-        if (context.mounted) {
-          unawaited(_handleSaveEdit(context, data));
-        }
-        return false;
-      },
+      onSave: (_, content) => globalState.safeRun<EditorSaved?>(
+        () => _validate(content),
+        silence: false,
+      ),
+      confirmSave: () => dialogs.showMessage(
+        title: title,
+        message: TextSpan(text: currentAppLocalizations.hasCacheChange),
+        cancelText: currentAppLocalizations.no,
+      ),
     );
-    final data = await pushNestedPage<Uint8List>(context, editorPage);
-    if (data == null || !mounted) {
-      return;
-    }
-    _editedData = data;
+    final data = await BaseNavigator.push<Uint8List>(context, editorPage);
+    if (data != null) _setFileData(data);
+  }
+
+  Future<void> _uploadProfileFile() async {
+    if (_saving) return;
+    final file = await globalState.safeRun(picker.pickFileBytes);
+    if (file == null) return;
+    _setFileData(file.bytes);
+  }
+
+  void _setFileData(Uint8List data) {
+    if (!mounted) return;
     setState(() {
       _fileData = data;
     });
     _fileInfoNotifier.value = _fileInfoNotifier.value?.copyWith(
-      size: _fileData?.length ?? 0,
+      size: data.length,
       lastModified: DateTime.now(),
     );
-  }
-
-  Future<void> _uploadProfileFile() async {
-    final platformFile = await globalState.safeRun(picker.pickerFile);
-    if (platformFile == null) return;
-    final fileData = await platformFile.readBytes();
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _fileData = fileData;
-    });
-    _fileInfoNotifier.value = _fileInfoNotifier.value?.copyWith(
-      size: _fileData?.length ?? 0,
-      lastModified: DateTime.now(),
-    );
-  }
-
-  Future<void> _handleBack() async {
-    final appLocalizations = context.appLocalizations;
-    final res = await dialogs.showMessage(
-      title: appLocalizations.tip,
-      message: TextSpan(text: appLocalizations.fileIsUpdate),
-    );
-    if (res == true) {
-      unawaited(_handleConfirm());
-    } else {
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-    }
   }
 
   @override
@@ -300,39 +366,62 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     final isUrl = widget.profile.type == ProfileType.url;
+    final changed = _hasChanges;
     final issue = _attempted ? _issue(appLocalizations) : null;
+
+    void handleChanged(String _) {
+      if (changed != _hasChanges ||
+          (_attempted && issue != _issue(appLocalizations))) {
+        setState(() {});
+      }
+    }
+
     final sections = [
       generateSection(
         items: [
           _ProfileNameField(
             controller: _labelController,
             invalid: issue?.field == _ProfileField.label,
-            onChanged: _handleChanged,
+            onChanged: handleChanged,
           ),
           if (isUrl)
             _ProfileUrlField(
               controller: _urlController,
               invalid: issue?.field == _ProfileField.url,
-              onChanged: _handleChanged,
+              onChanged: handleChanged,
             ),
-          _AgeSecretKeyField(controller: _ageSecretKeyController),
+          _AgeSecretKeyField(
+            controller: _ageSecretKeyController,
+            onChanged: handleChanged,
+          ),
         ],
       ),
       if (isUrl)
         generateSection(
           items: [
-            FormRow(
+            SwitchFormRow(
               title: appLocalizations.autoUpdate,
-              onPressed: () => _setAutoUpdate(!_autoUpdate),
-              trailing: Switch(value: _autoUpdate, onChanged: _setAutoUpdate),
+              value: _autoUpdate,
+              onChanged: _setAutoUpdate,
             ),
             if (_autoUpdate)
               _AutoUpdateIntervalField(
                 controller: _autoUpdateDurationController,
                 invalid: issue?.field == _ProfileField.autoUpdateInterval,
-                onChanged: _handleChanged,
+                onChanged: handleChanged,
               ),
           ],
+        ),
+      if (isUrl)
+        generateSection(
+          items: [
+            SwitchFormRow(
+              title: appLocalizations.trustSubscription,
+              value: _trustInbounds,
+              onChanged: _setTrustInbounds,
+            ),
+          ],
+          footer: appLocalizations.trustSubscriptionDesc,
         ),
       generateSection(
         items: [
@@ -344,38 +433,36 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
         ],
       ),
     ];
-    return FocusTraversalGroup(
+    final page = FocusTraversalGroup(
       policy: PageTraversalPolicy(),
       child: PageFocusScope(
         child: PopGuard(
-          onPop: _fileData == null
+          onPop: !changed && !_saving
               ? null
               : (_) {
-                  _handleBack();
+                  unawaited(_handleConfirm(ask: true));
                   return false;
                 },
           child: Scaffold(
             title: appLocalizations.edit,
             confirmationAction: IconButtonData(
               glyph: AppGlyphs.check,
-              onPressed: _handleConfirm,
+              onPressed: changed && !_saving ? _handleConfirm : null,
               tooltip: appLocalizations.save,
             ),
             body: Builder(
-              builder: (context) => ListView(
-                padding: context.listInsets.page().copyWith(
-                  top: context.sectionsTopPadding,
-                  bottom: context.bottomInset + 16,
-                ),
-                children: [
-                  ErrorBanner(message: issue?.message),
-                  ...sections,
-                ],
+              builder: (context) => SectionsView(
+                banner: ErrorBanner(message: issue?.message),
+                children: sections,
               ),
             ),
           ),
         ),
       ),
+    );
+    return ExcludeFocus(
+      excluding: _saving,
+      child: AbsorbPointer(absorbing: _saving, child: page),
     );
   }
 }
@@ -408,7 +495,7 @@ Future<void> renameProfile(
   if (label == null || label == profile.label) {
     return;
   }
-  profilesAction.putProfile(profile.copyWith(label: label));
+  await profilesAction.renameProfile(profile.id, label);
 }
 
 class _ProfileNameField extends StatelessWidget {
@@ -462,6 +549,7 @@ class _ProfileUrlField extends StatelessWidget {
         keyboardType: TextInputType.url,
         textInputAction: TextInputAction.next,
         autocorrect: false,
+        enableIMEPersonalizedLearning: false,
         inputFormatters: TextInputLimits.limit(TextInputLimits.url),
         onChanged: onChanged,
       ),
@@ -470,7 +558,9 @@ class _ProfileUrlField extends StatelessWidget {
 }
 
 class _AgeSecretKeyField extends StatelessWidget {
-  const _AgeSecretKeyField({required this.controller});
+  const _AgeSecretKeyField({required this.controller, required this.onChanged});
+
+  final ValueChanged<String> onChanged;
 
   final TextEditingController controller;
 
@@ -480,6 +570,7 @@ class _AgeSecretKeyField extends StatelessWidget {
     return FormRow(
       title: appLocalizations.ageSecretKey,
       trailing: FormRowSecretTextField(
+        onChanged: onChanged,
         controller: controller,
         hintText: appLocalizations.optional,
         textInputAction: TextInputAction.next,

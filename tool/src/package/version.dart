@@ -1,27 +1,11 @@
 import 'dart:io';
 
 import 'package:fl_clash/common/release_asset.dart';
+import 'package:fl_clash/common/release_version.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import 'steps.dart';
-
-ReleaseLine releaseLineOf(String buildConfig) {
-  final config = loadYaml(buildConfig);
-  if (config is YamlMap) {
-    if (config.containsKey('concord_dir')) return ReleaseLine.rs;
-    if (config.containsKey('core_dir')) return ReleaseLine.dev;
-  }
-  throw const PackageError(
-    'build_config.yaml names neither concord_dir nor core_dir',
-  );
-}
-
-ReleaseLine detectReleaseLine(String root) {
-  return releaseLineOf(
-    File(p.join(root, 'build_config.yaml')).readAsStringSync(),
-  );
-}
 
 String pubspecVersionOf(String root) {
   final pubspec = loadYaml(
@@ -30,11 +14,29 @@ String pubspecVersionOf(String root) {
   return (pubspec as YamlMap)['version'] as String;
 }
 
+/// `X.Y.Z+N` with `X.Y.Z` of [tag]: a prerelease is tagged without a commit
+/// that raises the pubspec's own.
+String installedVersionOf(String root, {String? tag}) {
+  final committed = pubspecVersionOf(root);
+  if (tag == null) return committed;
+  final version = ReleaseVersion.tryParse(tag)!;
+  final build = committed.split('+').last;
+  return '${version.major}.${version.minor}.${version.patch}+$build';
+}
+
 String pubspecDescriptionOf(String root) {
   final pubspec = loadYaml(
     File(p.join(root, 'pubspec.yaml')).readAsStringSync(),
   );
   return (pubspec as YamlMap)['description'] as String;
+}
+
+String checkReleaseTag(String tag) {
+  if (!tag.startsWith('v') ||
+      ReleaseVersion.tryParse(tag)?.isPublished != true) {
+    throw PackageError('tag $tag is neither vX.Y.Z nor vX.Y.Z-pre.N[+M]');
+  }
+  return tag;
 }
 
 typedef ResolvedVersion = ({String version, String commit, String? tag});
@@ -46,17 +48,13 @@ Future<ResolvedVersion> resolveVersion(String root, {String? tag}) async {
     'rev-parse',
     'HEAD',
   ], workingDirectory: root);
-  final line = detectReleaseLine(root);
   tag ??= _tagFromEnvironment() ?? await _tagAtHead(root);
   if (tag != null) {
-    final version = releaseVersionOfTag(tag);
-    if (isRsReleaseVersion(version) != (line == ReleaseLine.rs)) {
-      throw PackageError(
-        'tag $tag does not name the ${line.name} line, and both lines '
-        'publish under the same file names',
-      );
-    }
-    return (version: version, commit: commit, tag: tag);
+    return (
+      version: releaseVersionOfTag(checkReleaseTag(tag)),
+      commit: commit,
+      tag: tag,
+    );
   }
   final seconds = await capture('git', [
     'show',
@@ -70,7 +68,7 @@ Future<ResolvedVersion> resolveVersion(String root, {String? tag}) async {
   );
   final base = pubspecVersionOf(root).split('+').first;
   return (
-    version: nightlyReleaseVersion(line, base, date, commit),
+    version: nightlyReleaseVersion(base, date, commit),
     commit: commit,
     tag: null,
   );

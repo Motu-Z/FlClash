@@ -1,15 +1,14 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/core.dart';
+import 'package:fl_clash/common/launch.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/plugins/app.dart';
-import 'package:fl_clash/plugins/service.dart';
+import 'package:fl_clash/host/app_host.dart';
+import 'package:fl_clash/host/window_requests.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:prism_ui/banner.dart';
+import 'package:system/system.dart';
 
 class AndroidManager extends ConsumerStatefulWidget {
   final Widget child;
@@ -20,8 +19,9 @@ class AndroidManager extends ConsumerStatefulWidget {
   ConsumerState<AndroidManager> createState() => _AndroidContainerState();
 }
 
-class _AndroidContainerState extends ConsumerState<AndroidManager>
-    with ServiceListener {
+class _AndroidContainerState extends ConsumerState<AndroidManager> {
+  late final StreamSubscription<void> _appChanges;
+
   @override
   void initState() {
     super.initState();
@@ -29,35 +29,29 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
       prev,
       next,
     ) {
-      app?.updateExcludeFromRecents(next);
+      device?.hideFromRecents(next);
     }, fireImmediately: true);
     ref.listenManual(loadedLocaleProvider, (prev, next) {
-      if (prev != null && prev != next && !safeModeBuild) {
-        app?.initShortcuts();
+      if (prev != null && prev != next && !developerBuild) {
+        setShortcuts();
       }
-    });
-    ref.listenManual(sharedStateProvider, (prev, next) {
-      if (prev != next) {
-        debouncer.call(FunctionTag.saveSharedFile, () async {
-          await preferences.saveShareState(next);
-        }, duration: const Duration(seconds: 1));
-        if (prev?.needSyncSharedState != next.needSyncSharedState) {
-          service?.syncState(next.needSyncSharedState);
-        }
+      if (next != null) {
+        host.client.showLanguage(next).onError<Object>((error, _) {
+          commonPrint.log(
+            'The service keeps its language: ${compactError(error)}',
+            logLevel: LogLevel.warning,
+          );
+        });
       }
-    });
-    service?.addListener(this);
-    app?.onPackagesChanged = _reloadPackages;
+    }, fireImmediately: true);
+    _appChanges = installedAppsChanges().listen((_) => _reloadPackages());
   }
 
   /// A reload reads every installed app's label, and a round of store updates
   /// reports each app on its own.
   void _reloadPackages() {
-    if (ref.read(packagesProvider).isEmpty) {
-      return;
-    }
     debouncer.call(FunctionTag.reloadPackages, () async {
-      if (mounted) {
+      if (mounted && ref.read(packagesProvider).isNotEmpty) {
         await ref.read(systemActionProvider.notifier).getPackages();
       }
     }, duration: const Duration(seconds: 2));
@@ -66,26 +60,8 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
   @override
   void dispose() {
     debouncer.cancel(FunctionTag.reloadPackages);
-    if (app?.onPackagesChanged == _reloadPackages) {
-      app?.onPackagesChanged = null;
-    }
-    service?.removeListener(this);
+    unawaited(_appChanges.cancel());
     super.dispose();
-  }
-
-  @override
-  void onServiceEvent(CoreEvent event) {
-    coreEventManager.sendEvent(event);
-    super.onServiceEvent(event);
-  }
-
-  @override
-  void onServiceStopped([ServiceStartFailure? failure]) {
-    unawaited(ref.read(setupActionProvider.notifier).setRunning(false));
-    if (failure != null) {
-      dialogs.showBanner(failure.label, level: BannerLevel.error);
-    }
-    super.onServiceStopped(failure);
   }
 
   @override

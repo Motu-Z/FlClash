@@ -29,6 +29,7 @@ _ProxyGroup _$ProxyGroupFromJson(Map<String, dynamic> json) => _ProxyGroup(
   excludeType: json['exclude-type'] as String?,
   expectedStatus: json['expected-status'] as String?,
   tolerance: (json['tolerance'] as num?)?.toInt(),
+  policyPriority: json['policy-priority'] as String?,
   strategy: $enumDecodeNullable(_$LoadBalanceStrategyEnumMap, json['strategy']),
   hashKey: json['hash-key'] as String?,
   defaultSelected: json['default-selected'] as String?,
@@ -37,7 +38,6 @@ _ProxyGroup _$ProxyGroupFromJson(Map<String, dynamic> json) => _ProxyGroup(
   includeAllProviders: _readIncludeAll(json, 'include-all-providers') as bool?,
   hidden: json['hidden'] as bool?,
   icon: json['icon'] as String?,
-  order: json['order'] as String?,
   memberLayout: (json['memberLayout'] as List<dynamic>?)
       ?.map((e) => e as String)
       .toList(),
@@ -63,6 +63,7 @@ Map<String, dynamic> _$ProxyGroupToJson(_ProxyGroup instance) =>
       'exclude-type': instance.excludeType,
       'expected-status': instance.expectedStatus,
       'tolerance': instance.tolerance,
+      'policy-priority': instance.policyPriority,
       'strategy': _$LoadBalanceStrategyEnumMap[instance.strategy],
       'hash-key': instance.hashKey,
       'default-selected': instance.defaultSelected,
@@ -71,7 +72,6 @@ Map<String, dynamic> _$ProxyGroupToJson(_ProxyGroup instance) =>
       'include-all-providers': instance.includeAllProviders,
       'hidden': instance.hidden,
       'icon': instance.icon,
-      'order': instance.order,
       'memberLayout': instance.memberLayout,
     };
 
@@ -81,6 +81,7 @@ const _$GroupTypeEnumMap = {
   GroupType.Fallback: 'fallback',
   GroupType.LoadBalance: 'load-balance',
   GroupType.Relay: 'relay',
+  GroupType.Smart: 'smart',
 };
 
 const _$LoadBalanceStrategyEnumMap = {
@@ -89,24 +90,9 @@ const _$LoadBalanceStrategyEnumMap = {
   LoadBalanceStrategy.stickySessions: 'sticky-sessions',
 };
 
-_Proxy _$ProxyFromJson(Map<String, dynamic> json) => _Proxy(
-  name: json['name'] as String,
-  type: json['type'] as String,
-  now: json['now'] as String?,
-  providerName: json['provider-name'] as String?,
-);
-
-Map<String, dynamic> _$ProxyToJson(_Proxy instance) => <String, dynamic>{
-  'name': instance.name,
-  'type': instance.type,
-  'now': instance.now,
-  'provider-name': instance.providerName,
-};
-
 _CustomProxy _$CustomProxyFromJson(Map<String, dynamic> json) => _CustomProxy(
   id: Snowflake.buildId((json['id'] as num?)?.toInt()),
   definition: json['definition'] as Map<String, dynamic>? ?? const {},
-  order: json['order'] as String?,
   emptyOptions:
       (json['emptyOptions'] as List<dynamic>?)
           ?.map((e) => $enumDecode(_$ProxyFieldEnumMap, e))
@@ -118,7 +104,6 @@ Map<String, dynamic> _$CustomProxyToJson(_CustomProxy instance) =>
     <String, dynamic>{
       'id': instance.id,
       'definition': instance.definition,
-      'order': instance.order,
       'emptyOptions': instance.emptyOptions
           .map((e) => _$ProxyFieldEnumMap[e]!)
           .toList(),
@@ -129,21 +114,40 @@ const _$ProxyFieldEnumMap = {
   ProxyField.password: 'password',
   ProxyField.uuid: 'uuid',
   ProxyField.psk: 'psk',
-  ProxyField.key: 'key',
   ProxyField.privateKey: 'privateKey',
+  ProxyField.sshPrivateKey: 'sshPrivateKey',
   ProxyField.publicKey: 'publicKey',
+  ProxyField.ca: 'ca',
+  ProxyField.openVpnCert: 'openVpnCert',
+  ProxyField.openVpnKey: 'openVpnKey',
+  ProxyField.tlsAuth: 'tlsAuth',
+  ProxyField.tlsCrypt: 'tlsCrypt',
+  ProxyField.tlsCryptV2: 'tlsCryptV2',
   ProxyField.privateKeyPassphrase: 'privateKeyPassphrase',
   ProxyField.preSharedKey: 'preSharedKey',
   ProxyField.authStr: 'authStr',
+  ProxyField.token: 'token',
+  ProxyField.hysteriaAuth: 'hysteriaAuth',
+  ProxyField.userkey: 'userkey',
   ProxyField.cipher: 'cipher',
   ProxyField.alterId: 'alterId',
+  ProxyField.openVpnProto: 'openVpnProto',
+  ProxyField.openVpnAuth: 'openVpnAuth',
   ProxyField.protocol: 'protocol',
   ProxyField.obfs: 'obfs',
   ProxyField.transport: 'transport',
   ProxyField.up: 'up',
   ProxyField.down: 'down',
+  ProxyField.upSpeed: 'upSpeed',
+  ProxyField.downSpeed: 'downSpeed',
   ProxyField.network: 'network',
   ProxyField.flow: 'flow',
+  ProxyField.encryption: 'encryption',
+  ProxyField.packetEncoding: 'packetEncoding',
+  ProxyField.xudp: 'xudp',
+  ProxyField.packetAddr: 'packetAddr',
+  ProxyField.globalPadding: 'globalPadding',
+  ProxyField.authenticatedLength: 'authenticatedLength',
   ProxyField.wsPath: 'wsPath',
   ProxyField.wsHost: 'wsHost',
   ProxyField.wsHeaders: 'wsHeaders',
@@ -158,20 +162,61 @@ const _$ProxyFieldEnumMap = {
   ProxyField.h2Host: 'h2Host',
   ProxyField.h2Path: 'h2Path',
   ProxyField.grpcServiceName: 'grpcServiceName',
+  ProxyField.grpcUserAgent: 'grpcUserAgent',
+  ProxyField.grpcPingInterval: 'grpcPingInterval',
+  ProxyField.grpcMaxConnections: 'grpcMaxConnections',
+  ProxyField.grpcMinStreams: 'grpcMinStreams',
+  ProxyField.grpcMaxStreams: 'grpcMaxStreams',
   ProxyField.xhttpPath: 'xhttpPath',
   ProxyField.xhttpHost: 'xhttpHost',
-  ProxyField.mkcpSeed: 'mkcpSeed',
-  ProxyField.mkcpHeader: 'mkcpHeader',
-  ProxyField.mekyaUrl: 'mekyaUrl',
+  ProxyField.xhttpMode: 'xhttpMode',
+  ProxyField.xhttpHeaders: 'xhttpHeaders',
+  ProxyField.xhttpNoGrpcHeader: 'xhttpNoGrpcHeader',
+  ProxyField.xhttpPaddingBytes: 'xhttpPaddingBytes',
+  ProxyField.xhttpPaddingObfsMode: 'xhttpPaddingObfsMode',
+  ProxyField.xhttpPaddingKey: 'xhttpPaddingKey',
+  ProxyField.xhttpPaddingHeader: 'xhttpPaddingHeader',
+  ProxyField.xhttpPaddingPlacement: 'xhttpPaddingPlacement',
+  ProxyField.xhttpPaddingMethod: 'xhttpPaddingMethod',
+  ProxyField.xhttpUplinkMethod: 'xhttpUplinkMethod',
+  ProxyField.xhttpSessionPlacement: 'xhttpSessionPlacement',
+  ProxyField.xhttpSessionKey: 'xhttpSessionKey',
+  ProxyField.xhttpSessionTable: 'xhttpSessionTable',
+  ProxyField.xhttpSessionLength: 'xhttpSessionLength',
+  ProxyField.xhttpSeqPlacement: 'xhttpSeqPlacement',
+  ProxyField.xhttpSeqKey: 'xhttpSeqKey',
+  ProxyField.xhttpUplinkDataPlacement: 'xhttpUplinkDataPlacement',
+  ProxyField.xhttpUplinkDataKey: 'xhttpUplinkDataKey',
+  ProxyField.xhttpUplinkChunkSize: 'xhttpUplinkChunkSize',
+  ProxyField.xhttpMaxPostBytes: 'xhttpMaxPostBytes',
+  ProxyField.xhttpMinPostsInterval: 'xhttpMinPostsInterval',
+  ProxyField.xhttpReuse: 'xhttpReuse',
+  ProxyField.masqueMode: 'masqueMode',
+  ProxyField.masqueNetwork: 'masqueNetwork',
+  ProxyField.masqueUri: 'masqueUri',
+  ProxyField.masquePath: 'masquePath',
   ProxyField.headers: 'headers',
   ProxyField.tls: 'tls',
   ProxyField.sni: 'sni',
   ProxyField.servername: 'servername',
   ProxyField.alpn: 'alpn',
   ProxyField.skipCertVerify: 'skipCertVerify',
+  ProxyField.disableSni: 'disableSni',
+  ProxyField.fingerprint: 'fingerprint',
+  ProxyField.certificate: 'certificate',
+  ProxyField.clientPrivateKey: 'clientPrivateKey',
+  ProxyField.nameCertVerify: 'nameCertVerify',
   ProxyField.clientFingerprint: 'clientFingerprint',
   ProxyField.realityPublicKey: 'realityPublicKey',
   ProxyField.realityShortId: 'realityShortId',
+  ProxyField.realityMlkem: 'realityMlkem',
+  ProxyField.ech: 'ech',
+  ProxyField.echConfig: 'echConfig',
+  ProxyField.echQueryServerName: 'echQueryServerName',
+  ProxyField.shadowTlsPassword: 'shadowTlsPassword',
+  ProxyField.shadowTlsVersion: 'shadowTlsVersion',
+  ProxyField.jlsUsername: 'jlsUsername',
+  ProxyField.jlsPassword: 'jlsPassword',
   ProxyField.plugin: 'plugin',
   ProxyField.pluginMode: 'pluginMode',
   ProxyField.pluginHost: 'pluginHost',
@@ -179,37 +224,136 @@ const _$ProxyFieldEnumMap = {
   ProxyField.pluginUsername: 'pluginUsername',
   ProxyField.pluginPassword: 'pluginPassword',
   ProxyField.pluginVersion: 'pluginVersion',
-  ProxyField.pluginVersionHint: 'pluginVersionHint',
-  ProxyField.pluginRestlsScript: 'pluginRestlsScript',
-  ProxyField.pluginKey: 'pluginKey',
-  ProxyField.pluginCrypt: 'pluginCrypt',
   ProxyField.pluginTls: 'pluginTls',
   ProxyField.pluginMux: 'pluginMux',
   ProxyField.pluginSkipCertVerify: 'pluginSkipCertVerify',
+  ProxyField.pluginFingerprint: 'pluginFingerprint',
+  ProxyField.pluginCertificate: 'pluginCertificate',
+  ProxyField.pluginPrivateKey: 'pluginPrivateKey',
+  ProxyField.pluginNameCertVerify: 'pluginNameCertVerify',
+  ProxyField.pluginAlpn: 'pluginAlpn',
+  ProxyField.pluginHeaders: 'pluginHeaders',
+  ProxyField.pluginHttpUpgrade: 'pluginHttpUpgrade',
+  ProxyField.pluginHttpUpgradeFastOpen: 'pluginHttpUpgradeFastOpen',
+  ProxyField.pluginEch: 'pluginEch',
+  ProxyField.pluginEchConfig: 'pluginEchConfig',
+  ProxyField.pluginEchQueryServerName: 'pluginEchQueryServerName',
   ProxyField.udpOverTcp: 'udpOverTcp',
+  ProxyField.udpOverTcpVersion: 'udpOverTcpVersion',
+  ProxyField.trojanSs: 'trojanSs',
+  ProxyField.trojanSsMethod: 'trojanSsMethod',
+  ProxyField.trojanSsPassword: 'trojanSsPassword',
   ProxyField.protocolParam: 'protocolParam',
   ProxyField.obfsParam: 'obfsParam',
   ProxyField.obfsPassword: 'obfsPassword',
   ProxyField.obfsSecret: 'obfsSecret',
   ProxyField.obfsMode: 'obfsMode',
   ProxyField.obfsHost: 'obfsHost',
+  ProxyField.obfsOptsUsername: 'obfsOptsUsername',
+  ProxyField.obfsOptsPassword: 'obfsOptsPassword',
+  ProxyField.obfsOptsVersion: 'obfsOptsVersion',
+  ProxyField.obfsOptsAlpn: 'obfsOptsAlpn',
+  ProxyField.obfsOptsFingerprint: 'obfsOptsFingerprint',
+  ProxyField.obfsOptsCertificate: 'obfsOptsCertificate',
+  ProxyField.obfsOptsPrivateKey: 'obfsOptsPrivateKey',
+  ProxyField.obfsOptsNameCertVerify: 'obfsOptsNameCertVerify',
+  ProxyField.obfsOptsSkipCertVerify: 'obfsOptsSkipCertVerify',
   ProxyField.version: 'version',
+  ProxyField.reuse: 'reuse',
+  ProxyField.snellMode: 'snellMode',
+  ProxyField.obfsMinPacketSize: 'obfsMinPacketSize',
+  ProxyField.obfsMaxPacketSize: 'obfsMaxPacketSize',
   ProxyField.ports: 'ports',
   ProxyField.hopInterval: 'hopInterval',
+  ProxyField.obfsProtocol: 'obfsProtocol',
   ProxyField.congestionController: 'congestionController',
   ProxyField.udpRelayMode: 'udpRelayMode',
-  ProxyField.reduceRtt: 'reduceRtt',
+  ProxyField.cwnd: 'cwnd',
+  ProxyField.bbrProfile: 'bbrProfile',
+  ProxyField.udpOverStream: 'udpOverStream',
+  ProxyField.udpOverStreamVersion: 'udpOverStreamVersion',
+  ProxyField.fastOpen: 'fastOpen',
+  ProxyField.serverIp: 'serverIp',
+  ProxyField.heartbeatInterval: 'heartbeatInterval',
+  ProxyField.requestTimeout: 'requestTimeout',
+  ProxyField.handshakeTimeout: 'handshakeTimeout',
+  ProxyField.keepAliveInterval: 'keepAliveInterval',
+  ProxyField.quicVersions: 'quicVersions',
+  ProxyField.maxUdpRelayPacketSize: 'maxUdpRelayPacketSize',
+  ProxyField.maxOpenStreams: 'maxOpenStreams',
+  ProxyField.maxDatagramFrameSize: 'maxDatagramFrameSize',
+  ProxyField.recvWindowConn: 'recvWindowConn',
+  ProxyField.recvWindow: 'recvWindow',
+  ProxyField.initialStreamWindow: 'initialStreamWindow',
+  ProxyField.maxStreamWindow: 'maxStreamWindow',
+  ProxyField.quic: 'quic',
+  ProxyField.quicCongestionControl: 'quicCongestionControl',
+  ProxyField.quicSessionReceiveWindow: 'quicSessionReceiveWindow',
+  ProxyField.streamReceiveWindow: 'streamReceiveWindow',
+  ProxyField.insecureConcurrency: 'insecureConcurrency',
+  ProxyField.initialConnectionWindow: 'initialConnectionWindow',
+  ProxyField.maxConnectionWindow: 'maxConnectionWindow',
+  ProxyField.disableMtuDiscovery: 'disableMtuDiscovery',
+  ProxyField.udpMtu: 'udpMtu',
+  ProxyField.realm: 'realm',
+  ProxyField.realmServerUrl: 'realmServerUrl',
+  ProxyField.realmToken: 'realmToken',
+  ProxyField.realmId: 'realmId',
+  ProxyField.realmStunServers: 'realmStunServers',
+  ProxyField.realmSni: 'realmSni',
+  ProxyField.realmAlpn: 'realmAlpn',
+  ProxyField.realmSkipCertVerify: 'realmSkipCertVerify',
+  ProxyField.realmFingerprint: 'realmFingerprint',
+  ProxyField.realmCertificate: 'realmCertificate',
+  ProxyField.realmPrivateKey: 'realmPrivateKey',
+  ProxyField.realmNameCertVerify: 'realmNameCertVerify',
+  ProxyField.idleSessionCheckInterval: 'idleSessionCheckInterval',
+  ProxyField.idleSessionTimeout: 'idleSessionTimeout',
+  ProxyField.minIdleSession: 'minIdleSession',
+  ProxyField.clientMetadata: 'clientMetadata',
+  ProxyField.disableReuse: 'disableReuse',
+  ProxyField.portRange: 'portRange',
+  ProxyField.multiplexing: 'multiplexing',
+  ProxyField.handshakeMode: 'handshakeMode',
+  ProxyField.trafficPattern: 'trafficPattern',
+  ProxyField.hostKey: 'hostKey',
+  ProxyField.hostKeyAlgorithms: 'hostKeyAlgorithms',
+  ProxyField.gostForward: 'gostForward',
+  ProxyField.gostMux: 'gostMux',
+  ProxyField.targetRematchName: 'targetRematchName',
+  ProxyField.targetSubRule: 'targetSubRule',
   ProxyField.ip: 'ip',
   ProxyField.ipv6: 'ipv6',
-  ProxyField.allowedIps: 'allowedIps',
   ProxyField.dns: 'dns',
   ProxyField.remoteDnsResolve: 'remoteDnsResolve',
   ProxyField.mtu: 'mtu',
+  ProxyField.persistentKeepalive: 'persistentKeepalive',
+  ProxyField.refreshServerIpInterval: 'refreshServerIpInterval',
+  ProxyField.ipStackCongestion: 'ipStackCongestion',
+  ProxyField.amneziaWg: 'amneziaWg',
+  ProxyField.keyDirection: 'keyDirection',
+  ProxyField.compLzo: 'compLzo',
+  ProxyField.dataCiphers: 'dataCiphers',
+  ProxyField.dataCiphersFallback: 'dataCiphersFallback',
+  ProxyField.ping: 'ping',
+  ProxyField.pingRestart: 'pingRestart',
+  ProxyField.tranWindow: 'tranWindow',
+  ProxyField.peerInfo: 'peerInfo',
   ProxyField.tfo: 'tfo',
   ProxyField.mptcp: 'mptcp',
   ProxyField.interfaceName: 'interfaceName',
   ProxyField.routingMark: 'routingMark',
   ProxyField.ipVersion: 'ipVersion',
+  ProxyField.smux: 'smux',
+  ProxyField.smuxProtocol: 'smuxProtocol',
+  ProxyField.smuxMaxConnections: 'smuxMaxConnections',
+  ProxyField.smuxMinStreams: 'smuxMinStreams',
+  ProxyField.smuxMaxStreams: 'smuxMaxStreams',
+  ProxyField.smuxPadding: 'smuxPadding',
+  ProxyField.smuxOnlyTcp: 'smuxOnlyTcp',
+  ProxyField.smuxBrutal: 'smuxBrutal',
+  ProxyField.smuxBrutalUp: 'smuxBrutalUp',
+  ProxyField.smuxBrutalDown: 'smuxBrutalDown',
 };
 
 _Sniffer _$SnifferFromJson(Map<String, dynamic> json) => _Sniffer(
@@ -274,7 +418,6 @@ Map<String, dynamic> _$SnifferConfigToJson(_SnifferConfig instance) =>
 _Tun _$TunFromJson(Map<String, dynamic> json) => _Tun(
   enable: json['enable'] as bool? ?? false,
   device: json['device'] as String? ?? appName,
-  stack: $enumDecodeNullable(_$TunStackEnumMap, json['stack']) ?? TunStack.mips,
   routeAddress:
       (json['route-address'] as List<dynamic>?)
           ?.map((e) => e as String)
@@ -296,24 +439,16 @@ _Tun _$TunFromJson(Map<String, dynamic> json) => _Tun(
 Map<String, dynamic> _$TunToJson(_Tun instance) => <String, dynamic>{
   'enable': instance.enable,
   'device': instance.device,
-  'stack': _$TunStackEnumMap[instance.stack]!,
   'route-address': instance.routeAddress,
   'mtu': instance.mtu,
   'congestion-controller': instance.congestionController,
   'route-exclude-address': instance.routeExcludeAddress,
 };
 
-const _$TunStackEnumMap = {
-  TunStack.gvisor: 'gvisor',
-  TunStack.system: 'system',
-  TunStack.mixed: 'mixed',
-  TunStack.mips: 'mips',
-};
-
 _FallbackFilter _$FallbackFilterFromJson(
   Map<String, dynamic> json,
 ) => _FallbackFilter(
-  geoip: json['geoip'] as bool? ?? true,
+  geoip: json['geoip'] as bool? ?? false,
   geoipCode: json['geoip-code'] as String? ?? '',
   geosite:
       (json['geosite'] as List<dynamic>?)?.map((e) => e as String).toList() ??
@@ -374,11 +509,11 @@ _Dns _$DnsFromJson(Map<String, dynamic> json) => _Dns(
       ) ??
       FakeIpFilterMode.blacklist,
   fakeIpTtl: (json['fake-ip-ttl'] as num?)?.toInt() ?? 1,
-  nameserverPolicy:
-      (json['nameserver-policy'] as Map<String, dynamic>?)?.map(
-        (k, e) => MapEntry(k, e as String),
-      ) ??
-      const {},
+  nameserverPolicy: json['nameserver-policy'] == null
+      ? const ServerPolicy()
+      : ServerPolicy.fromJson(
+          json['nameserver-policy'] as Map<String, dynamic>,
+        ),
   nameserver:
       (json['nameserver'] as List<dynamic>?)
           ?.map((e) => e as String)
@@ -393,11 +528,11 @@ _Dns _$DnsFromJson(Map<String, dynamic> json) => _Dns(
           ?.map((e) => e as String)
           .toList() ??
       const [],
-  proxyServerNameserverPolicy:
-      (json['proxy-server-nameserver-policy'] as Map<String, dynamic>?)?.map(
-        (k, e) => MapEntry(k, e as String),
-      ) ??
-      const {},
+  proxyServerNameserverPolicy: json['proxy-server-nameserver-policy'] == null
+      ? const ServerPolicy()
+      : ServerPolicy.fromJson(
+          json['proxy-server-nameserver-policy'] as Map<String, dynamic>,
+        ),
   directNameserver:
       (json['direct-nameserver'] as List<dynamic>?)
           ?.map((e) => e as String)
@@ -480,8 +615,9 @@ Map<String, dynamic> _$NtpToJson(_Ntp instance) => <String, dynamic>{
 
 _ProfileTun _$ProfileTunFromJson(Map<String, dynamic> json) => _ProfileTun(
   mtu: (json['mtu'] as num?)?.toInt() ?? defaultTunMtu,
-  congestionController:
-      json['congestion-controller'] as String? ?? defaultCongestionController,
+  congestionController: json['congestion-controller'] == null
+      ? defaultCongestionController
+      : _congestionControllerFromJson(json['congestion-controller'] as String),
   strictRoute: json['strict-route'] as bool? ?? false,
   routeAddress:
       (json['route-address'] as List<dynamic>?)
@@ -500,7 +636,6 @@ _ProfileTun _$ProfileTunFromJson(Map<String, dynamic> json) => _ProfileTun(
       defaultDnsHijack,
   udpTimeout: (json['udp-timeout'] as num?)?.toInt() ?? defaultTunUdpTimeout,
   disableIcmpForwarding: json['disable-icmp-forwarding'] as bool? ?? false,
-  gso: json['gso'] as bool? ?? false,
   includeInterface:
       (json['include-interface'] as List<dynamic>?)
           ?.map((e) => e as String)
@@ -543,7 +678,6 @@ Map<String, dynamic> _$ProfileTunToJson(_ProfileTun instance) =>
       'dns-hijack': instance.dnsHijack,
       'udp-timeout': instance.udpTimeout,
       'disable-icmp-forwarding': instance.disableIcmpForwarding,
-      'gso': instance.gso,
       'include-interface': instance.includeInterface,
       'exclude-interface': instance.excludeInterface,
       'include-uid': instance.includeUid,
@@ -551,6 +685,14 @@ Map<String, dynamic> _$ProfileTunToJson(_ProfileTun instance) =>
       'exclude-src-port': instance.excludeSrcPort,
       'exclude-dst-port': instance.excludeDstPort,
     };
+
+_LinkedProxy _$LinkedProxyFromJson(Map<String, dynamic> json) => _LinkedProxy(
+  proxy: (json['proxy'] as num?)?.toInt(),
+  name: json['name'] as String? ?? '',
+);
+
+Map<String, dynamic> _$LinkedProxyToJson(_LinkedProxy instance) =>
+    <String, dynamic>{'proxy': instance.proxy, 'name': instance.name};
 
 _ProfileOverrides _$ProfileOverridesFromJson(Map<String, dynamic> json) =>
     _ProfileOverrides(
@@ -588,6 +730,30 @@ _ProfileOverrides _$ProfileOverridesFromJson(Map<String, dynamic> json) =>
             ),
           ) ??
           const {},
+      tailscaleDialerProxy: json['tailscale-dialer-proxy'] as String?,
+      profileProxies:
+          (json['profile-proxies'] as List<dynamic>?)
+              ?.map((e) => (e as num).toInt())
+              .toList() ??
+          const [],
+      landingProxies:
+          (json['landing-proxies'] as Map<String, dynamic>?)?.map(
+            (k, e) =>
+                MapEntry(k, LinkedProxy.fromJson(e as Map<String, dynamic>)),
+          ) ??
+          const {},
+      dialerProxies:
+          (json['dialer-proxies'] as Map<String, dynamic>?)?.map(
+            (k, e) =>
+                MapEntry(k, LinkedProxy.fromJson(e as Map<String, dynamic>)),
+          ) ??
+          const {},
+      proxyExits:
+          (json['proxy-exits'] as Map<String, dynamic>?)?.map(
+            (k, e) =>
+                MapEntry(k, LinkedProxy.fromJson(e as Map<String, dynamic>)),
+          ) ??
+          const {},
     );
 
 Map<String, dynamic> _$ProfileOverridesToJson(_ProfileOverrides instance) =>
@@ -609,6 +775,11 @@ Map<String, dynamic> _$ProfileOverridesToJson(_ProfileOverrides instance) =>
           .map((e) => _$TunOverrideKeyEnumMap[e]!)
           .toList(),
       'proxy-providers': instance.proxyProviders,
+      'tailscale-dialer-proxy': ?instance.tailscaleDialerProxy,
+      'profile-proxies': instance.profileProxies,
+      'landing-proxies': instance.landingProxies,
+      'dialer-proxies': instance.dialerProxies,
+      'proxy-exits': instance.proxyExits,
     };
 
 const _$DnsOverrideKeyEnumMap = {
@@ -678,7 +849,6 @@ const _$TunOverrideKeyEnumMap = {
   TunOverrideKey.dnsHijack: 'dns-hijack',
   TunOverrideKey.udpTimeout: 'udp-timeout',
   TunOverrideKey.disableIcmpForwarding: 'disable-icmp-forwarding',
-  TunOverrideKey.gso: 'gso',
   TunOverrideKey.includeInterface: 'include-interface',
   TunOverrideKey.excludeInterface: 'exclude-interface',
   TunOverrideKey.includeUid: 'include-uid',
@@ -735,6 +905,7 @@ const _$IpVersionEnumMap = {
 _ProxyProviderOptions _$ProxyProviderOptionsFromJson(
   Map<String, dynamic> json,
 ) => _ProxyProviderOptions(
+  source: json['source'] as String?,
   healthCheck: json['health-check'] == null
       ? const ProviderHealthCheck()
       : ProviderHealthCheck.fromJson(
@@ -753,113 +924,13 @@ _ProxyProviderOptions _$ProxyProviderOptionsFromJson(
 Map<String, dynamic> _$ProxyProviderOptionsToJson(
   _ProxyProviderOptions instance,
 ) => <String, dynamic>{
+  'source': instance.source,
   'health-check': instance.healthCheck,
   'filter': instance.filter,
   'exclude-filter': instance.excludeFilter,
   'override': instance.proxyOverride,
   'memberLayout': instance.memberLayout,
 };
-
-_Rule _$RuleFromJson(Map<String, dynamic> json) => _Rule(
-  id: (json['id'] as num?)?.toInt() ?? -1,
-  ruleAction:
-      $enumDecodeNullable(_$RuleActionEnumMap, json['ruleAction']) ??
-      RuleAction.DOMAIN,
-  content: json['content'] as String?,
-  ruleTarget: json['ruleTarget'] as String?,
-  ruleProvider: json['ruleProvider'] as String?,
-  subRule: json['subRule'] as String?,
-  noResolve: json['noResolve'] as bool? ?? false,
-  src: json['src'] as bool? ?? false,
-  order: json['order'] as String?,
-  customExit: json['customExit'] as bool? ?? false,
-);
-
-Map<String, dynamic> _$RuleToJson(_Rule instance) => <String, dynamic>{
-  'id': instance.id,
-  'ruleAction': _$RuleActionEnumMap[instance.ruleAction]!,
-  'content': instance.content,
-  'ruleTarget': instance.ruleTarget,
-  'ruleProvider': instance.ruleProvider,
-  'subRule': instance.subRule,
-  'noResolve': instance.noResolve,
-  'src': instance.src,
-  'order': instance.order,
-  'customExit': instance.customExit,
-};
-
-const _$RuleActionEnumMap = {
-  RuleAction.DOMAIN: 'DOMAIN',
-  RuleAction.DOMAIN_SUFFIX: 'DOMAIN_SUFFIX',
-  RuleAction.DOMAIN_KEYWORD: 'DOMAIN_KEYWORD',
-  RuleAction.DOMAIN_REGEX: 'DOMAIN_REGEX',
-  RuleAction.DOMAIN_WILDCARD: 'DOMAIN_WILDCARD',
-  RuleAction.GEOSITE: 'GEOSITE',
-  RuleAction.IP_CIDR: 'IP_CIDR',
-  RuleAction.IP_CIDR6: 'IP_CIDR6',
-  RuleAction.IP_SUFFIX: 'IP_SUFFIX',
-  RuleAction.IP_ASN: 'IP_ASN',
-  RuleAction.GEOIP: 'GEOIP',
-  RuleAction.SRC_GEOIP: 'SRC_GEOIP',
-  RuleAction.SRC_IP_ASN: 'SRC_IP_ASN',
-  RuleAction.SRC_IP_CIDR: 'SRC_IP_CIDR',
-  RuleAction.SRC_IP_SUFFIX: 'SRC_IP_SUFFIX',
-  RuleAction.DST_PORT: 'DST_PORT',
-  RuleAction.SRC_PORT: 'SRC_PORT',
-  RuleAction.IN_PORT: 'IN_PORT',
-  RuleAction.IN_TYPE: 'IN_TYPE',
-  RuleAction.IN_USER: 'IN_USER',
-  RuleAction.IN_NAME: 'IN_NAME',
-  RuleAction.REMATCH_NAME: 'REMATCH_NAME',
-  RuleAction.PROCESS_PATH: 'PROCESS_PATH',
-  RuleAction.PROCESS_PATH_REGEX: 'PROCESS_PATH_REGEX',
-  RuleAction.PROCESS_PATH_WILDCARD: 'PROCESS_PATH_WILDCARD',
-  RuleAction.PROCESS_NAME: 'PROCESS_NAME',
-  RuleAction.PROCESS_NAME_REGEX: 'PROCESS_NAME_REGEX',
-  RuleAction.PROCESS_NAME_WILDCARD: 'PROCESS_NAME_WILDCARD',
-  RuleAction.UID: 'UID',
-  RuleAction.NETWORK: 'NETWORK',
-  RuleAction.DSCP: 'DSCP',
-  RuleAction.RULE_SET: 'RULE_SET',
-  RuleAction.AND: 'AND',
-  RuleAction.OR: 'OR',
-  RuleAction.NOT: 'NOT',
-  RuleAction.SUB_RULE: 'SUB_RULE',
-  RuleAction.MATCH: 'MATCH',
-};
-
-_ClashConfig _$ClashConfigFromJson(Map<String, dynamic> json) => _ClashConfig(
-  proxyGroups:
-      (json['proxy-groups'] as List<dynamic>?)
-          ?.map((e) => ProxyGroup.fromJson(e as Map<String, dynamic>))
-          .toList() ??
-      const [],
-  rules: json['rules'] == null ? const [] : _genRules(json['rules'] as List?),
-  proxies:
-      (json['proxies'] as List<dynamic>?)
-          ?.map((e) => Proxy.fromJson(e as Map<String, dynamic>))
-          .toList() ??
-      const [],
-  proxyProviders: json['proxy-providers'] == null
-      ? const []
-      : _genList(json['proxy-providers'] as Map<String, dynamic>),
-  ruleProviders: json['rule-providers'] == null
-      ? const []
-      : _genList(json['rule-providers'] as Map<String, dynamic>),
-  subRules: json['sub-rules'] == null
-      ? const []
-      : _genList(json['sub-rules'] as Map<String, dynamic>),
-);
-
-Map<String, dynamic> _$ClashConfigToJson(_ClashConfig instance) =>
-    <String, dynamic>{
-      'proxy-groups': instance.proxyGroups,
-      'rules': instance.rules,
-      'proxies': instance.proxies,
-      'proxy-providers': instance.proxyProviders,
-      'rule-providers': instance.ruleProviders,
-      'sub-rules': instance.subRules,
-    };
 
 _PatchClashConfig _$PatchClashConfigFromJson(Map<String, dynamic> json) =>
     _PatchClashConfig(
@@ -901,27 +972,22 @@ _PatchClashConfig _$PatchClashConfigFromJson(Map<String, dynamic> json) =>
       tcpConcurrent: json['tcp-concurrent'] as bool? ?? true,
       tun: json['tun'] == null
           ? defaultTun
-          : Tun.safeFormJson(json['tun'] as Map<String, Object?>?),
+          : Tun.fromJson(json['tun'] as Map<String, dynamic>),
       dns: json['dns'] == null
           ? defaultDns
-          : Dns.safeDnsFromJson(json['dns'] as Map<String, Object?>),
+          : Dns.fromJson(json['dns'] as Map<String, dynamic>),
       dnsOverrideKeys: json['dns-override-keys'] == null
           ? const {}
           : _dnsOverrideKeysFromJson(json['dns-override-keys'] as List),
       tunOverride: json['tun-override'] == null
           ? defaultProfileTun
-          : ProfileTun.safeFromJson(
-              json['tun-override'] as Map<String, Object?>,
-            ),
+          : ProfileTun.fromJson(json['tun-override'] as Map<String, dynamic>),
       tunOverrideKeys: json['tun-override-keys'] == null
           ? const {}
           : _tunOverrideKeysFromJson(json['tun-override-keys'] as List),
       geoXUrl: json['geox-url'] == null
           ? defaultGeoXUrl
           : _geoXUrlFromJson(json['geox-url'] as Map<String, Object?>?),
-      geodataLoader:
-          $enumDecodeNullable(_$GeodataLoaderEnumMap, json['geodata-loader']) ??
-          GeodataLoader.memconservative,
       globalUa: json['global-ua'] as String?,
       externalController:
           $enumDecodeNullable(
@@ -930,6 +996,7 @@ _PatchClashConfig _$PatchClashConfigFromJson(Map<String, dynamic> json) =>
           ) ??
           ExternalControllerStatus.close,
       secret: json['secret'] as String? ?? '',
+      externalControllerCors: json['external-controller-cors'] as bool? ?? true,
       hosts:
           (json['hosts'] as Map<String, dynamic>?)?.map(
             (k, e) => MapEntry(k, e as String),
@@ -977,11 +1044,11 @@ Map<String, dynamic> _$PatchClashConfigToJson(_PatchClashConfig instance) =>
           .map((e) => _$TunOverrideKeyEnumMap[e]!)
           .toList(),
       'geox-url': _geoXUrlToJson(instance.geoXUrl),
-      'geodata-loader': _$GeodataLoaderEnumMap[instance.geodataLoader]!,
       'global-ua': instance.globalUa,
       'external-controller':
           _$ExternalControllerStatusEnumMap[instance.externalController]!,
       'secret': instance.secret,
+      'external-controller-cors': instance.externalControllerCors,
       'hosts': instance.hosts,
       'geo-auto-update': instance.geoAutoUpdate,
       'geo-update-interval': instance.geoUpdateInterval,
@@ -1017,11 +1084,6 @@ const _$InterfaceNameModeEnumMap = {
   InterfaceNameMode.custom: 'custom',
 };
 
-const _$GeodataLoaderEnumMap = {
-  GeodataLoader.standard: 'standard',
-  GeodataLoader.memconservative: 'memconservative',
-};
-
 const _$ExternalControllerStatusEnumMap = {
   ExternalControllerStatus.close: '',
   ExternalControllerStatus.open: '127.0.0.1:9090',
@@ -1032,7 +1094,6 @@ const _$GeneralOverrideKeyEnumMap = {
   GeneralOverrideKey.unifiedDelay: 'unified-delay',
   GeneralOverrideKey.tcpConcurrent: 'tcp-concurrent',
   GeneralOverrideKey.ipv6: 'ipv6',
-  GeneralOverrideKey.geodataLoader: 'geodata-loader',
 };
 
 _Mitm _$MitmFromJson(Map<String, dynamic> json) => _Mitm(

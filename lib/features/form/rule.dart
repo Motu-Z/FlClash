@@ -3,23 +3,31 @@ library;
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/clash_config.dart';
+import 'package:fl_clash/models/config.dart' show tailscaleOutbound;
+import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'form_page.dart';
 import 'form_row.dart';
-
-const _ruleRowVerticalPadding = 7.0;
+import 'value_rows.dart';
 
 /// Rule lists run to thousands of rows, so a rule row is padded tighter than
 /// other list rows.
-double get ruleItemHeight =>
-    globalState.measure.listTitleHeight() +
-    globalState.measure.listSubtitleHeight() +
-    2 * _ruleRowVerticalPadding;
+const ruleRowVerticalPadding = 7.0;
+
+/// The row a list of rules measures its rows by: they run to thousands, and an
+/// estimate misses the end by the catch-all rules, which stand a line shorter.
+const ruleRowPrototype = ItemPositionProvider(
+  position: ItemPosition.middle,
+  child: RuleItem(
+    rule: Rule(content: 'example.com', ruleTarget: 'DIRECT'),
+  ),
+);
 
 class RuleItem extends StatelessWidget {
   static const _targetMaxWidthFactor = 0.5;
@@ -39,6 +47,8 @@ class RuleItem extends StatelessWidget {
   /// proxy groups, which the core accepts as a rule target like any other.
   final Set<String> knownTargets;
 
+  final ({bool value, ValueChanged<bool> onChanged})? toggle;
+
   const RuleItem({
     super.key,
     this.isSelected = false,
@@ -48,6 +58,7 @@ class RuleItem extends StatelessWidget {
     this.invalidMessageOf,
     this.knownTargets = const <String>{},
     this.isEditing = false,
+    this.toggle,
   });
 
   ({bool invalid, Color? color, String? message}) _checkInvalid(
@@ -65,8 +76,7 @@ class RuleItem extends StatelessWidget {
       final ruleTarget = (rule.ruleTarget ?? '').toUpperCase();
       final color = switch (ruleTarget) {
         'DIRECT' || 'COMPATIBLE' => context.colorScheme.success,
-        'REJECT' || 'REJECT-DROP' => context.colorScheme.warning,
-        'PASS' || 'PASS-RULE' || 'GLOBAL' => context.colorScheme.tertiary,
+        _ when RuleTarget.rejects(ruleTarget) => context.colorScheme.warning,
         _ => null,
       };
       if (color != null) {
@@ -80,7 +90,7 @@ class RuleItem extends StatelessWidget {
         );
       }
     }
-    final invalid = invalidMessageOf == null || message != null;
+    final invalid = message != null;
     return (
       invalid: invalid,
       color: invalid ? context.colorScheme.error : context.colorScheme.tertiary,
@@ -88,23 +98,12 @@ class RuleItem extends StatelessWidget {
     );
   }
 
-  Widget _buildInfoWidget(BuildContext context, String? message) {
+  Widget _buildInfoWidget(BuildContext context, String message) {
     return MinIconButtonTheme(
       child: IconButton(
         tooltip: context.appLocalizations.tip,
         onPressed: () {
-          dialogs.showAlert(
-            message: TextSpan(
-              text:
-                  message ??
-                  rule.targetErrorTip(
-                    context.appLocalizations.invalidSubRule(rule.subRule ?? ''),
-                    context.appLocalizations.invalidPolicy(
-                      rule.ruleTarget ?? '',
-                    ),
-                  ),
-            ),
-          );
+          dialogs.showAlert(message: TextSpan(text: message));
         },
         icon: GlyphIcon(
           AppGlyphs.info,
@@ -147,7 +146,8 @@ class RuleItem extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (invalid) _buildInfoWidget(context, checkResult.message),
+                    if (checkResult.message case final message?)
+                      _buildInfoWidget(context, message),
                     if (rule.realTarget != null)
                       Flexible(
                         child: TooltipText(
@@ -172,9 +172,19 @@ class RuleItem extends StatelessWidget {
     );
     final onSelected = this.onSelected;
     final onEdit = this.onEdit;
+    if (toggle case (:final value, :final onChanged)) {
+      return DecorationListItem(
+        minVerticalPadding: ruleRowVerticalPadding,
+        horizontalTitleGap: 12,
+        invalid: invalid,
+        title: title,
+        trailing: Switch(value: value, onChanged: onChanged),
+        onPressed: () => onChanged(!value),
+      );
+    }
     if (onSelected == null) {
       return DecorationListItem(
-        minVerticalPadding: 0,
+        minVerticalPadding: ruleRowVerticalPadding,
         horizontalTitleGap: 0,
         invalid: invalid,
         title: title,
@@ -182,7 +192,7 @@ class RuleItem extends StatelessWidget {
       );
     }
     return SelectedDecorationListItem(
-      minVerticalPadding: 0,
+      minVerticalPadding: ruleRowVerticalPadding,
       isSelected: isSelected,
       isEditing: isEditing,
       horizontalTitleGap: 0,
@@ -236,48 +246,25 @@ class _RuleItemLabel extends StatelessWidget {
   }
 }
 
-class RuleStatusItem extends StatelessWidget {
-  final bool status;
-  final Rule rule;
-  final void Function(bool) onChange;
-
-  const RuleStatusItem({
-    super.key,
-    required this.status,
-    required this.rule,
-    required this.onChange,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return DecorationListItem(
-      title: TooltipText(
-        text: Text(
-          rule.rawValue,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: AppTextStyle.subheadline.of(context).toJetBrainsMono,
-        ),
-      ),
-      trailing: Switch(value: status, onChanged: onChange),
-      onPressed: () {
-        onChange(!status);
-      },
-    );
-  }
-}
-
 enum _RuleField { content, target, exit }
 
-typedef _Target = ({String name, bool exit});
+typedef OutboundPick = ({String name, bool exit});
 
-const _Target _newExit = (name: '', exit: true);
+const OutboundPick _newExit = (name: '', exit: true);
 
-class RuleForm extends StatefulWidget {
+class RuleForm extends ConsumerStatefulWidget {
   final Rule? rule;
 
   /// The custom exits other added rules already go to.
   final Iterable<String> exits;
+
+  /// Picks the target from what the profile has, in place of [exits]; no new
+  /// exit can be named then.
+  final Future<OutboundPick?> Function(
+    BuildContext context,
+    OutboundPick current,
+  )?
+  pickTarget;
 
   /// The proxy groups the profile can route to, offered as plain targets so a
   /// rule can send traffic to one instead of only allowing or rejecting it.
@@ -287,16 +274,17 @@ class RuleForm extends StatefulWidget {
     super.key,
     this.rule,
     this.exits = const [],
+    this.pickTarget,
     this.groups = const [],
   });
 
   @override
-  State<RuleForm> createState() => _RuleFormState();
+  ConsumerState<RuleForm> createState() => _RuleFormState();
 }
 
-class _RuleFormState extends State<RuleForm> {
+class _RuleFormState extends ConsumerState<RuleForm> {
   late RuleAction _ruleAction;
-  late _Target _target;
+  late OutboundPick _target;
   late final TextEditingController _contentController;
   final _exitController = TextEditingController();
   late bool _noResolve;
@@ -388,37 +376,45 @@ class _RuleFormState extends State<RuleForm> {
     );
   }
 
-  String _targetLabel(_Target target) =>
+  String _targetLabel(OutboundPick target) =>
       target == _newExit ? context.appLocalizations.customExit : target.name;
 
-  void _handleTarget(_Target target) {
+  void _handleTarget(OutboundPick target) {
     setState(() {
       _target = target;
     });
   }
 
-  Widget _buildSwitchRow({
-    required String title,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return FormRow(
-      title: title,
-      onPressed: () => onChanged(!value),
-      trailing: Switch(value: value, onChanged: onChanged),
-    );
+  Future<void> _handlePickTarget(
+    Future<OutboundPick?> Function(BuildContext, OutboundPick) pick,
+  ) async {
+    final target = await pick(context, _target);
+    if (target != null && mounted) {
+      _handleTarget(target);
+    }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildTargetRow() {
     final appLocalizations = context.appLocalizations;
-    final issue = _attempted ? _issue() : null;
+    if (widget.pickTarget case final pick?) {
+      return PickerFormRow(
+        title: appLocalizations.splitStrategy,
+        value: _target.name,
+        onPressed: () => _handlePickTarget(pick),
+      );
+    }
     final basic = [
-      for (final name in RuleTarget.ruleTargetNames) (name: name, exit: false),
+      for (final name in {
+        ...RuleTarget.ruleTargetNames,
+        ...ref.watch(offeredMeshOutboundsProvider()),
+        if (!_target.exit && _target.name == tailscaleOutbound) _target.name,
+      })
+        (name: name, exit: false),
     ];
+    final basicNames = {for (final target in basic) target.name};
     final groups = [
       for (final name in widget.groups)
-        if (!RuleTarget.ruleTargets.contains(name)) (name: name, exit: false),
+        if (!basicNames.contains(name)) (name: name, exit: false),
     ];
     final exits = [
       for (final name in {
@@ -432,6 +428,24 @@ class _RuleFormState extends State<RuleForm> {
       for (final target in [...basic, ...groups, ...exits, _newExit])
         if (seen.add(target.name)) target,
     ];
+    return ListItem<OutboundPick>.options(
+      title: Text(appLocalizations.splitStrategy),
+      options: [if (!targets.contains(_target)) _target, ...targets],
+      value: _target,
+      textBuilder: _targetLabel,
+      sectionStarts: {
+        ?groups.firstOrNull,
+        ?exits.firstOrNull,
+        _newExit,
+      },
+      onChanged: _handleTarget,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appLocalizations = context.appLocalizations;
+    final issue = _attempted ? _issue() : null;
     return FormPage(
       title: widget.rule != null
           ? appLocalizations.editRule
@@ -444,7 +458,12 @@ class _RuleFormState extends State<RuleForm> {
           items: [
             ListItem<RuleAction>.options(
               title: Text(appLocalizations.proxyType),
-              options: RuleAction.addedRuleActions,
+              options: [
+                for (final action in RuleAction.addedRuleActions)
+                  if (action == _ruleAction ||
+                      action.matchedOn(ref.watch(hostFeaturesProvider)))
+                    action,
+              ],
               value: _ruleAction,
               textBuilder: (action) => action.value,
               onChanged: (action) {
@@ -469,18 +488,7 @@ class _RuleFormState extends State<RuleForm> {
                 onFieldSubmitted: (_) => _handleSubmit(),
               ),
             ),
-            ListItem<_Target>.options(
-              title: Text(appLocalizations.splitStrategy),
-              options: [if (!targets.contains(_target)) _target, ...targets],
-              value: _target,
-              textBuilder: _targetLabel,
-              sectionStarts: {
-                ?groups.firstOrNull,
-                ?exits.firstOrNull,
-                _newExit,
-              },
-              onChanged: _handleTarget,
-            ),
+            _buildTargetRow(),
             if (_target == _newExit)
               FormRow(
                 title: appLocalizations.name,
@@ -506,29 +514,56 @@ class _RuleFormState extends State<RuleForm> {
           ],
         ),
         if (_ruleAction.hasParams)
-          generateSection(
-            title: appLocalizations.additionalParameters,
-            items: [
-              _buildSwitchRow(
-                title: appLocalizations.noResolveHostname,
-                value: _noResolve,
-                onChanged: (value) {
-                  setState(() {
-                    _noResolve = value;
-                  });
-                },
-              ),
-              _buildSwitchRow(
-                title: appLocalizations.matchSourceIp,
-                value: _src,
-                onChanged: (value) {
-                  setState(() {
-                    _src = value;
-                  });
-                },
-              ),
-            ],
+          RuleParamsSection(
+            noResolve: _noResolve,
+            src: _src,
+            onNoResolve: (value) {
+              setState(() {
+                _noResolve = value;
+              });
+            },
+            onSrc: (value) {
+              setState(() {
+                _src = value;
+              });
+            },
           ),
+      ],
+    );
+  }
+}
+
+class RuleParamsSection extends StatelessWidget {
+  const RuleParamsSection({
+    super.key,
+    required this.noResolve,
+    required this.src,
+    required this.onNoResolve,
+    required this.onSrc,
+  });
+
+  final bool noResolve;
+  final bool src;
+  final ValueChanged<bool> onNoResolve;
+  final ValueChanged<bool> onSrc;
+
+  @override
+  Widget build(BuildContext context) {
+    final appLocalizations = context.appLocalizations;
+    return generateSection(
+      title: appLocalizations.additionalParameters,
+      items: [
+        // The core turns no-resolve on with src.
+        SwitchFormRow(
+          title: appLocalizations.noResolveHostname,
+          value: noResolve || src,
+          onChanged: src ? null : onNoResolve,
+        ),
+        SwitchFormRow(
+          title: appLocalizations.matchSourceIp,
+          value: src,
+          onChanged: onSrc,
+        ),
       ],
     );
   }

@@ -7,17 +7,17 @@ import 'package:prism_ui/prism_ui.dart';
 class RecordFeedList<T> extends StatefulWidget {
   final List<T> items;
   final Key Function(T item) keyOf;
-
-  /// [latest] reads the item's current version, for a row kept across versions.
-  final Widget Function(T item, bool striped, ValueGetter<T> latest)
-  itemBuilder;
+  final Widget Function(T item, bool striped) itemBuilder;
   final ScrollController? controller;
   final ScrollPhysics? physics;
   final EdgeInsetsGeometry? padding;
   final bool reverse;
   final bool shrinkWrap;
-  final double gap;
   final double estimatedItemExtent;
+
+  /// Joins the rows into one run, each told by [ItemPositionProvider] where
+  /// it stands in it.
+  final bool grouped;
 
   const RecordFeedList({
     super.key,
@@ -30,7 +30,7 @@ class RecordFeedList<T> extends StatefulWidget {
     this.padding,
     this.reverse = false,
     this.shrinkWrap = false,
-    this.gap = 0,
+    this.grouped = false,
   });
 
   @override
@@ -109,7 +109,6 @@ class _RecordFeedListState<T> extends State<RecordFeedList<T>>
       padding: widget.padding,
       scrollCacheExtent: arrivalCacheExtent,
       itemCount: widget.items.length,
-      gap: widget.gap,
       estimatedItemExtent: widget.estimatedItemExtent,
       findChildIndexCallback: _indexOf,
       anchorAtEnd: true,
@@ -117,12 +116,19 @@ class _RecordFeedListState<T> extends State<RecordFeedList<T>>
         final item = widget.items[index];
         final key = widget.keyOf(item);
         _built[key] = index;
+        final row = widget.itemBuilder(item, (index + _stripeShift).isOdd);
+        final length = widget.items.length;
         return KeyedSubtree(
           key: key,
-          child: widget.itemBuilder(item, (index + _stripeShift).isOdd, () {
-            final latest = _indexOf(key);
-            return latest == null ? item : widget.items[latest];
-          }),
+          child: widget.grouped
+              ? ItemPositionProvider(
+                  position: ItemPosition.get(
+                    widget.reverse ? length - 1 - index : index,
+                    length,
+                  ),
+                  child: row,
+                )
+              : row,
         );
       },
     );

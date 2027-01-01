@@ -1,5 +1,4 @@
 // tool/publish.dart imports this on the plain Dart VM.
-import 'package:fl_clash/common/release_asset.dart';
 
 /// `+M` rebuilds a prerelease after a fix: it only breaks a precedence tie, so
 /// `-pre.3` is offered `-pre.3+1` and nothing ranks it above `-pre.4`.
@@ -36,8 +35,17 @@ final class ReleaseVersion implements Comparable<ReleaseVersion> {
 
   bool get isPrerelease => prerelease.isNotEmpty;
 
-  ReleaseLine get line =>
-      prerelease.firstOrNull == 'rs' ? ReleaseLine.rs : ReleaseLine.dev;
+  /// The `-rs.N` tags of the Concord preview stay on GitHub, and semver ranks
+  /// them above `-pre.N`, so only the forms the release workflow tags count.
+  /// The fork's `-M.N` (and legacy `-ZMotu.N`) tags count as its own releases.
+  bool get isPublished => switch (prerelease) {
+    [] => build == 0,
+    ['pre', final number] => _numeric.hasMatch(number),
+    [final kind, final number] =>
+      (kind == 'M' || kind.toLowerCase() == 'zmotu') &&
+          _numeric.hasMatch(number),
+    _ => false,
+  };
 
   @override
   int compareTo(ReleaseVersion other) {
@@ -88,14 +96,4 @@ int _compareIdentifier(String a, String b) {
     (null, _?) => 1,
     _ => normA.compareTo(normB),
   };
-}
-
-List<String> releaseTagsNewestFirst(Iterable<String> tags, ReleaseLine line) {
-  final versions = [
-    for (final tag in tags)
-      if (ReleaseVersion.tryParse(tag) case final version?
-          when version.line == line)
-        (tag: tag, version: version),
-  ]..sort((a, b) => b.version.compareTo(a.version));
-  return [for (final entry in versions) entry.tag];
 }

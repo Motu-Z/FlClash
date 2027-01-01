@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/string.dart';
 import 'package:test/test.dart';
 
@@ -44,10 +48,59 @@ void main() {
     });
   });
 
+  test('StringExtension.isLocalNetworkUrl', () {
+    for (final host in [
+      '10.0.0.1',
+      '100.64.0.1',
+      '100.127.255.255',
+      '169.254.3.4',
+      '172.16.0.1',
+      '172.31.255.255',
+      'user:pass@192.168.1.2:8080',
+      '[fd00::1]:8080',
+      '[fe80::1]',
+      '[fe80::1%25wlan0]',
+      'NAS.local',
+    ]) {
+      expect('http://$host/sub'.isLocalNetworkUrl, isTrue, reason: host);
+    }
+    for (final host in [
+      '1.1.1.1',
+      '100.128.0.1',
+      '172.32.0.1',
+      '192.169.0.1',
+      '127.0.0.1',
+      '[::1]',
+      '[2001:db8::1]',
+      'localhost',
+      'local',
+      '10.example.com',
+      'example.com',
+    ]) {
+      expect('http://$host/sub'.isLocalNetworkUrl, isFalse, reason: host);
+    }
+    expect('trojan://pass@192.168.1.2:443'.isLocalNetworkUrl, isFalse);
+  });
+
   group('StringExtension.isShareLink', () {
     test('a link whose scheme mihomo converts', () {
       expect('vmess://eyJhZGQiOiIxLjIuMy40In0='.isShareLink, isTrue);
       expect('Hy2://pass@example.com:443#HK'.isShareLink, isTrue);
+    });
+
+    test('each kind the Core reads', () {
+      final links =
+          (jsonDecode(
+                    File(
+                      'services/host/tests/share_links.json',
+                    ).readAsStringSync(),
+                  )
+                  as List)
+              .cast<String>();
+      expect({
+        for (final link in links) link.split('://').first,
+      }, shareLinkSchemes);
+      expect(links.where((link) => !link.isShareLink), isEmpty);
     });
 
     test('a subscription url', () {
@@ -99,14 +152,6 @@ void main() {
     });
   });
 
-  group('StringExtension.compareToLower', () {
-    test('case insensitive comparison', () {
-      expect('abc'.compareToLower('ABC'), 0);
-      expect('a'.compareToLower('b'), lessThan(0));
-      expect('b'.compareToLower('a'), greaterThan(0));
-    });
-  });
-
   group('StringExtension.countryFlagEmoji', () {
     test('maps a two-letter region code to its flag', () {
       expect('us'.countryFlagEmoji, '🇺🇸');
@@ -116,28 +161,6 @@ void main() {
       expect('1A'.countryFlagEmoji, '1A');
       expect('É1'.countryFlagEmoji, 'É1');
       expect('USA'.countryFlagEmoji, 'USA');
-    });
-  });
-
-  group('StringExtension.safeSubstring', () {
-    test('returns empty for empty string', () {
-      expect(''.safeSubstring(0), '');
-    });
-
-    test('returns substring from start', () {
-      expect('hello'.safeSubstring(2), 'llo');
-    });
-
-    test('clamps start to length', () {
-      expect('hi'.safeSubstring(10), '');
-    });
-
-    test('clamps end to length', () {
-      expect('hello'.safeSubstring(1, 10), 'ello');
-    });
-
-    test('clamps negative start to 0', () {
-      expect('hello'.safeSubstring(-5), 'hello');
     });
   });
 
@@ -235,37 +258,6 @@ void main() {
 
     test('trims whitespace', () {
       expect('  hello  '.takeFirstValid([]), 'hello');
-    });
-  });
-
-  group('StringExtension.encodeUtf16LeWithBom', () {
-    test('starts with BOM', () {
-      final encoded = 'A'.encodeUtf16LeWithBom;
-      expect(encoded[0], 0xFF);
-      expect(encoded[1], 0xFE);
-    });
-
-    test('encodes ASCII correctly', () {
-      final encoded = 'AB'.encodeUtf16LeWithBom;
-      // BOM + 'A' (0x41 0x00) + 'B' (0x42 0x00)
-      expect(encoded.length, 2 + 4); // 2 BOM + 2 chars * 2 bytes
-      expect(encoded[2], 0x41);
-      expect(encoded[3], 0x00);
-      expect(encoded[4], 0x42);
-      expect(encoded[5], 0x00);
-    });
-  });
-
-  group('StringExtension.decodeJson', () {
-    test('decodes small json on main thread', () async {
-      final result = await '{"key": "value"}'
-          .decodeJson<Map<String, dynamic>>();
-      expect(result, {'key': 'value'});
-    });
-
-    test('decodes list json', () async {
-      final result = await '[1, 2, 3]'.decodeJson<List<dynamic>>();
-      expect(result, [1, 2, 3]);
     });
   });
   group('StringExtension.fileStem', () {

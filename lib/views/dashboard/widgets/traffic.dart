@@ -73,31 +73,24 @@ class _Figure extends StatelessWidget {
   }
 }
 
-/// The zero line is the chart's bottom: a card lets the chart bleed past its
-/// edge so idle traffic, or none sampled yet, leaves no line.
 class _SpeedChart extends StatelessWidget {
-  const _SpeedChart({required this.direction, required this.traffics});
+  _SpeedChart(this.direction, this.traffics) : super(key: ValueKey(direction));
 
   final TrafficDirection direction;
   final FixedList<Traffic> traffics;
 
   @override
-  Widget build(BuildContext context) {
-    return LineChart(
-      values: [
-        for (final traffic in traffics.list) direction.of(traffic).toDouble(),
-      ],
-      revision: traffics.revision,
-      capacity: traffics.maxLength,
-      minScale: _minSpeedScale,
-      baselineRatio: 1,
-      color: direction.colorOf(context),
-    );
-  }
+  Widget build(BuildContext context) => LineChart(
+    values: [for (final t in traffics.list) direction.of(t).toDouble()],
+    revision: traffics.revision,
+    capacity: traffics.maxLength,
+    minScale: _minSpeedScale,
+    color: direction.colorOf(context),
+  );
 }
 
 /// The upload or the download on its own desktop card.
-class SpeedCard extends ConsumerWidget {
+class SpeedCard extends LiveConsumerWidget {
   const SpeedCard({super.key, required this.direction});
 
   final TrafficDirection direction;
@@ -130,9 +123,7 @@ class SpeedCard extends ConsumerWidget {
             right: -_chartBleed,
             bottom: -_chartBleed,
             height: compact ? 62 : 88,
-            child: RepaintBoundary(
-              child: _SpeedChart(direction: direction, traffics: traffics),
-            ),
+            child: _SpeedChart(direction, traffics),
           ),
           Padding(
             padding: padding,
@@ -193,7 +184,7 @@ class SpeedCard extends ConsumerWidget {
 }
 
 /// The phone's single card: both directions side by side.
-class NetworkSpeedCard extends ConsumerWidget {
+class NetworkSpeedCard extends LiveConsumerWidget {
   const NetworkSpeedCard({super.key});
 
   @override
@@ -275,9 +266,7 @@ class _SpeedTile extends StatelessWidget {
                 right: -_bleed,
                 top: chartTop,
                 bottom: -_bleed,
-                child: RepaintBoundary(
-                  child: _SpeedChart(direction: direction, traffics: traffics),
-                ),
+                child: _SpeedChart(direction, traffics),
               ),
               Padding(
                 padding: _padding,

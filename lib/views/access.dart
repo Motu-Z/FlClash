@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -23,11 +22,17 @@ class _AccessViewState extends ConsumerState<AccessView>
     with RouteSettledMixin<AccessView> {
   late List<String> _pinedList;
   bool _installedAppsPermissionGranted = true;
-  late bool _loaded = ref.read(packagesProvider).isNotEmpty;
+  bool _loadFailed = false;
+  late final bool _showedKept;
+  late bool _loaded;
 
   @override
   void initState() {
     super.initState();
+    _loaded = _showedKept = ref.read(packagesProvider).isNotEmpty;
+    if (!_loaded) {
+      unawaited(_loadFirstPackages());
+    }
     _pinedList = ref.read(accessControlStateProvider).currentList;
     ref.listenManual(
       accessControlStateProvider.select((state) => state.mode),
@@ -36,19 +41,35 @@ class _AccessViewState extends ConsumerState<AccessView>
   }
 
   @override
-  void didSettleRoute() => unawaited(_loadOnArrival());
+  void didSettleRoute() {
+    if (_showedKept) {
+      unawaited(_reloadOnArrival());
+    }
+  }
 
-  Future<void> _loadOnArrival() async {
-    await whenNothingAnimates(besides: _loaded ? 0 : 1);
+  Future<void> _reloadOnArrival() async {
+    await whenNothingAnimates();
     if (mounted) {
       await _loadFirstPackages();
     }
   }
 
   Future<void> _loadFirstPackages() async {
-    await _loadPackages().catchError((Object _) {});
-    if (mounted && !_loaded) {
-      setState(() => _loaded = true);
+    var failed = false;
+    try {
+      await _loadPackages();
+    } catch (error) {
+      failed = true;
+      commonPrint.log(
+        'The installed apps were not read: ${compactError(error)}',
+        logLevel: LogLevel.warning,
+      );
+    }
+    if (mounted) {
+      setState(() {
+        _loaded = true;
+        _loadFailed = failed;
+      });
     }
   }
 
@@ -66,9 +87,8 @@ class _AccessViewState extends ConsumerState<AccessView>
 
   Future<void> _handleGrantInstalledAppsPermission() async {
     final appLocalizations = context.appLocalizations;
-    final granted = await ref
-        .read(systemActionProvider.notifier)
-        .requestInstalledAppsPermission();
+    final systemAction = ref.read(systemActionProvider.notifier);
+    final granted = await systemAction.requestInstalledAppsPermission();
     if (!mounted) {
       return;
     }
@@ -80,7 +100,7 @@ class _AccessViewState extends ConsumerState<AccessView>
         confirmText: appLocalizations.settings,
       );
       if (res == true) {
-        await app?.openAppSettings();
+        await systemAction.openAppSettings();
       }
       return;
     }
@@ -205,12 +225,8 @@ class _AccessViewState extends ConsumerState<AccessView>
   }
 
   Future<void> _exportToClipboard() async {
-    await globalState.safeRun(() {
-      final currentList = ref.read(
-        accessControlStateProvider.select((state) => state.currentList),
-      );
-      Clipboard.setData(ClipboardData(text: currentList.join('\n')));
-    });
+    final list = ref.read(accessControlStateProvider).currentList;
+    await globalState.safeRun(() => dialogs.copy(list.join('\n')));
   }
 
   Future<void> _importFormClipboard() async {
@@ -314,11 +330,12 @@ class _AccessViewState extends ConsumerState<AccessView>
             label: appLocalizations.clipboardExport,
             onPressed: _exportToClipboard,
           ),
-          PopupMenuItem(
-            glyph: AppGlyphs.paste,
-            label: appLocalizations.clipboardImport,
-            onPressed: _importFormClipboard,
-          ),
+          if (PasteScope.canPasteOf(context))
+            PopupMenuItem(
+              glyph: AppGlyphs.paste,
+              label: appLocalizations.clipboardImport,
+              onPressed: _importFormClipboard,
+            ),
         ],
       ),
     ];
@@ -326,17 +343,33 @@ class _AccessViewState extends ConsumerState<AccessView>
 
   Widget _buildContent({
     required List<Package> packages,
+    required Map<String, int> indices,
     required bool isSearching,
   }) {
+    final appLocalizations = context.appLocalizations;
     return NullStatusSwitcher(
       isLoading: !_loaded,
       isEmpty: packages.isEmpty,
       isSearching: isSearching,
-      nullStatus: NullStatus(
-        label: context.appLocalizations.noData,
-        illustration: NullStatusIllustration.apps,
+      nullStatus: _loadFailed && ref.watch(packagesProvider).isEmpty
+          ? NullStatus(
+              label: appLocalizations.readFailed,
+              illustration: NullStatusIllustration.error,
+              action: TonalButton(
+                size: TonalButtonSize.bar,
+                label: appLocalizations.retry,
+                onPressed: _loadFirstPackages,
+              ),
+            )
+          : NullStatus(
+              label: appLocalizations.noData,
+              illustration: NullStatusIllustration.apps,
+            ),
+      child: _PackageList(
+        packages: packages,
+        indices: indices,
+        onSelected: _handleSelected,
       ),
-      child: _PackageList(packages: packages, onSelected: _handleSelected),
     );
   }
 
@@ -344,7 +377,6 @@ class _AccessViewState extends ConsumerState<AccessView>
     final appLocalizations = context.appLocalizations;
     return NullStatus(
       label: appLocalizations.installedAppsPermissionRequired,
-      description: appLocalizations.installedAppsPermissionDesc,
       illustration: NullStatusIllustration.permission,
       action: TonalButton(
         size: TonalButtonSize.bar,
@@ -377,9 +409,11 @@ class _AccessViewState extends ConsumerState<AccessView>
         )
         .whereMatches(query, (package) => [package.label, package.packageName])
         .toList();
-    final viewPackageNames = {
-      for (final package in viewPackages) package.packageName,
+    final indices = {
+      for (var i = 0; i < viewPackages.length; i++)
+        viewPackages[i].packageName: i,
     };
+    final viewPackageNames = indices.keys;
     final needsInstalledAppsPermission =
         packages.isEmpty && !_installedAppsPermissionGranted;
     // Only a choice of the user's changes the bar: a list still loading or
@@ -445,6 +479,7 @@ class _AccessViewState extends ConsumerState<AccessView>
                   status: !accessControl.enable,
                   child: _buildContent(
                     packages: viewPackages,
+                    indices: indices,
                     isSearching: query.isNotEmpty,
                   ),
                 ),
@@ -467,9 +502,14 @@ List<String> _parsePackageNames(String text) => text
     .toList();
 
 class _PackageList extends ConsumerStatefulWidget {
-  const _PackageList({required this.packages, required this.onSelected});
+  const _PackageList({
+    required this.packages,
+    required this.indices,
+    required this.onSelected,
+  });
 
   final List<Package> packages;
+  final Map<String, int> indices;
   final ValueSetter<String> onSelected;
 
   @override
@@ -495,6 +535,7 @@ class _PackageListState extends ConsumerState<_PackageList>
   @override
   Widget build(BuildContext context) {
     final packages = widget.packages;
+    final indices = widget.indices;
     final selected = ref
         .watch(accessControlStateProvider.select((state) => state.currentList))
         .toSet();
@@ -508,7 +549,13 @@ class _PackageListState extends ConsumerState<_PackageList>
         ),
         scrollCacheExtent: arrivalCacheExtent,
         itemCount: packages.length,
-        itemExtent: 72,
+        estimatedItemExtent: estimatedListRowExtentOf(
+          context,
+          verticalPadding: PackageListItem._verticalPadding,
+          leadingHeight: PackageListItem._iconSize,
+        ),
+        findChildIndexCallback: (key) =>
+            key is ValueKey<String> ? indices[key.value] : null,
         itemBuilder: (_, index) {
           final package = packages[index];
           final value = selected.contains(package.packageName);
@@ -612,6 +659,9 @@ class _AccessStatus extends ConsumerWidget {
 }
 
 class PackageListItem extends StatelessWidget {
+  static const _iconSize = 48.0;
+  static const _verticalPadding = 12.0;
+
   final Package package;
   final bool value;
   final void Function(bool?) onChanged;
@@ -626,7 +676,8 @@ class PackageListItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListItem.checkbox(
-      leading: PackageIcon(packageName: package.packageName, size: 48),
+      minVerticalPadding: _verticalPadding,
+      leading: PackageIcon(packageName: package.packageName, size: _iconSize),
       title: Text(
         package.label,
         style: const TextStyle(overflow: TextOverflow.ellipsis),

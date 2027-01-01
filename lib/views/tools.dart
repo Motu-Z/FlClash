@@ -14,7 +14,12 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'config/advanced.dart';
+import 'config/cli_and_ai.dart';
+import 'config/dns.dart';
+import 'config/mitm.dart';
+import 'config/network.dart';
+import 'config/on_demand.dart';
+import 'config/tailscale.dart';
 import 'developer.dart';
 import 'disclaimer.dart';
 import 'theme.dart';
@@ -45,7 +50,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
     return ListItem.open(
       leading: GlyphIcon(navigationItem.glyph),
       title: Text(navigationItem.label.label),
-      widget: navigationItem.builder(context),
+      builder: navigationItem.builder,
       forceFull: navigationItem.modes.contains(NavigationItemMode.moreFull),
     );
   }
@@ -61,6 +66,19 @@ class _ToolViewState extends ConsumerState<ToolsView> {
     );
   }
 
+  Widget _getCoreList(Set<HostFeature> features) {
+    return generateSection(
+      title: context.appLocalizations.coreGroup,
+      items: [
+        const _NetworkItem(),
+        const _DnsItem(),
+        if (features.contains(HostFeature.perAppProxy)) const _AccessItem(),
+        if (system.isWindows) const _AppProxyItem(),
+        if (features.contains(HostFeature.tailscale)) const TailscaleEntry(),
+      ],
+    );
+  }
+
   Widget _getSettingList() {
     return generateSection(
       title: context.appLocalizations.settings,
@@ -68,10 +86,9 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         const _LocaleItem(),
         const _ThemeItem(),
         if (system.isDesktop) const _HotkeyItem(),
-        if (system.isAndroid) const _AccessItem(),
-        if (system.isWindows) const _AppProxyItem(),
+        const CliAndAiEntry(),
         const _BackupItem(),
-        const _AdvancedConfigItem(),
+        const _OnDemandItem(),
         const _GeneralItem(),
       ],
     );
@@ -82,33 +99,27 @@ class _ToolViewState extends ConsumerState<ToolsView> {
     final developerMode = ref.watch(
       appSettingProvider.select((state) => state.developerMode),
     );
+    final features = ref.watch(hostFeaturesProvider);
+    final navigation = ref
+        .watch(moreToolsSelectorStateProvider)
+        .navigationItems;
     final items = [
-      Consumer(
-        builder: (_, ref, _) {
-          final state = ref.watch(moreToolsSelectorStateProvider);
-          if (state.navigationItems.isEmpty) {
-            return Container();
-          }
-          return generateSection(
-            items: state.navigationItems.map(_buildNavigationMenuItem),
-          );
-        },
-      ),
+      if (navigation.isNotEmpty)
+        generateSection(items: navigation.map(_buildNavigationMenuItem)),
+      _getCoreList(features),
+      const MitmSection(),
       _getSettingList(),
       _getOtherList(developerMode),
     ];
     return Scaffold(
       title: context.appLocalizations.tools,
+      isLoading: ref.watch(loadingProvider(LoadingTag.mitm)),
       body: Builder(
-        builder: (context) => PrismListView(
+        builder: (context) => SectionsView(
           key: toolsStoreKey,
           controller: _controller,
-          itemCount: items.length,
-          itemBuilder: (_, index) => items[index],
-          padding: context.listInsets.page(
-            top: context.sectionsTopPadding,
-            bottom: 20 + context.bottomInset,
-          ),
+          bottom: 20,
+          children: items,
         ),
       ),
     );
@@ -167,7 +178,7 @@ class _BackupItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.cloudSync),
+      leading: const GlyphIcon(AppGlyphs.backupRestore),
       title: Text(context.appLocalizations.backupAndRestore),
       widget: const BackupAndRestore(),
     );
@@ -192,9 +203,10 @@ class _AppProxyItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     return ListItem.open(
       leading: const GlyphIcon(AppGlyphs.appsList),
-      title: Text(context.appLocalizations.appProxy),
+      title: Text(isZh ? '应用代理' : 'App Proxy'),
       widget: const AppProxyView(),
     );
   }
@@ -226,15 +238,42 @@ class _GeneralItem extends StatelessWidget {
   }
 }
 
-class _AdvancedConfigItem extends StatelessWidget {
-  const _AdvancedConfigItem();
+class _OnDemandItem extends StatelessWidget {
+  const _OnDemandItem();
 
   @override
   Widget build(BuildContext context) {
     return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.wrench),
-      title: Text(context.appLocalizations.advancedConfig),
-      widget: const AdvancedConfigView(),
+      leading: const GlyphIcon(AppGlyphs.onDemand),
+      title: Text(context.appLocalizations.onDemand),
+      widget: const OnDemandView(),
+    );
+  }
+}
+
+class _NetworkItem extends StatelessWidget {
+  const _NetworkItem();
+
+  @override
+  Widget build(BuildContext context) {
+    final title = context.appLocalizations.network;
+    return ListItem.open(
+      leading: const GlyphIcon(AppGlyphs.key),
+      title: Text(title),
+      widget: BaseScaffold(title: title, body: const NetworkListView()),
+    );
+  }
+}
+
+class _DnsItem extends StatelessWidget {
+  const _DnsItem();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListItem.open(
+      leading: const GlyphIcon(AppGlyphs.dns),
+      title: const Text('DNS'),
+      widget: const DnsView(),
     );
   }
 }

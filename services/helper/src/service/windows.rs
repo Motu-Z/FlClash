@@ -1,14 +1,31 @@
-use crate::service::owner::{owner_sid_arguments, service_command, ServiceCommand};
+use crate::service::core::EXPECTED_CORE_SHA256;
+use crate::service::firewall::{allow_core, remove_rule};
+use crate::service::install_copy::{needs_copy, remove_install_dir, sync_install_dir};
+use crate::service::owner::{
+    is_valid_owner_sid, owner_sid_arguments, service_command, ServiceCommand,
+};
 use crate::service::peer::{process_sid, serve_until};
 
 use anyhow::{bail, Context, Result};
-use once_cell::sync::OnceCell;
 use std::ffi::{OsStr, OsString};
+use std::io::Error as IoError;
+use std::os::windows::ffi::OsStringExt;
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::Command;
+use std::ptr::null_mut;
+use std::sync::OnceLock;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
+
+use windows_sys::core::{GUID, PWSTR};
+use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::UI::Shell::{
+    FOLDERID_ProgramFiles, FOLDERID_System, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
+};
 
 use windows_service::{
     define_windows_service,
@@ -23,7 +40,8 @@ use windows_service::{
     service_manager::{ServiceManager, ServiceManagerAccess},
 };
 
-const SERVICE_NAME: &str = "FlClashHelperService";
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const SERVICE_NAME: &str = env!("HELPER_SERVICE_NAME");
 const SERVICE_TYPE: ServiceType = ServiceType::OWN_PROCESS;
 const SERVICE_OPERATION_TIMEOUT: Duration = Duration::from_secs(10);
 const SERVICE_POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -36,7 +54,7 @@ const ERROR_SERVICE_CANNOT_ACCEPT_CTRL: i32 = 1061;
 const ERROR_SERVICE_NOT_ACTIVE: i32 = 1062;
 const ERROR_SERVICE_MARKED_FOR_DELETE: i32 = 1072;
 
-static OWNER_SID: OnceCell<String> = OnceCell::new();
+static OWNER_SID: OnceLock<String> = OnceLock::new();
 
 pub fn main() -> Result<()> {
     match service_command(std::env::args_os().skip(1))? {
@@ -51,6 +69,13 @@ fn start_service(owner_sid: String) -> windows_service::Result<()> {
     service_dispatcher::start(SERVICE_NAME, ffi_service_main)
 }
 
+pub(super) fn core_owner_sid() -> Result<&'static str, IoError> {
+    OWNER_SID
+        .get()
+        .map(String::as_str)
+        .ok_or_else(|| IoError::other("the helper service has no owner"))
+}
+
 define_windows_service!(ffi_service_main, service_main);
 
 fn service_main(_arguments: Vec<OsString>) {
@@ -58,10 +83,7 @@ fn service_main(_arguments: Vec<OsString>) {
 }
 
 fn run_windows_service() -> Result<()> {
-    let owner_sid = OWNER_SID
-        .get()
-        .cloned()
-        .context("the helper service has no owner")?;
+    let owner_sid = core_owner_sid()?.to_owned();
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
     let status_handle = service_control_handler::register(
         SERVICE_NAME,
@@ -147,14 +169,24 @@ fn run_windows_service() -> Result<()> {
 fn install_service(owner_pid: u32) -> Result<()> {
     let owner_sid = process_sid(owner_pid)
         .with_context(|| format!("read the account of process {owner_pid}"))?;
+    if !is_valid_owner_sid(&owner_sid) {
+        bail!("refusing to register the helper service for non-user account {owner_sid}");
+    }
     let manager = ServiceManager::local_computer(
         None::<&str>,
         ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE,
     )
     .context("open Windows service manager")?;
     remove_existing_service(&manager)?;
+    let executable_path = install_copy_of_helper()?;
+    let core = executable_path.with_file_name(env!("CORE_NAME"));
+    if let Err(error) = allow_core(&core, netsh) {
+        eprintln!(
+            "could not allow {} through Windows Firewall: {error}",
+            core.display()
+        );
+    }
 
-    let executable_path = std::env::current_exe().context("resolve helper executable path")?;
     let service_info = ServiceInfo {
         name: OsString::from(SERVICE_NAME),
         display_name: OsString::from(SERVICE_NAME),
@@ -184,6 +216,74 @@ fn install_service(owner_pid: u32) -> Result<()> {
     wait_for_running(&service)
 }
 
+fn install_copy_of_helper() -> Result<PathBuf> {
+    let source_exe = std::env::current_exe().context("resolve helper executable path")?;
+    let source = source_exe
+        .parent()
+        .context("resolve helper installation directory")?;
+    let destination = installed_dir().context("locate Program Files")?;
+    let helper = helper_file_name();
+    if needs_copy(source, &destination) {
+        sync_install_dir(
+            source,
+            &destination,
+            &[helper.as_str(), env!("CORE_NAME")],
+            env!("CORE_NAME"),
+            EXPECTED_CORE_SHA256,
+        )
+        .with_context(|| format!("copy the helper to {}", destination.display()))?;
+    }
+    Ok(destination.join(helper))
+}
+
+fn helper_file_name() -> String {
+    format!("{SERVICE_NAME}.exe")
+}
+
+fn netsh_path() -> Result<PathBuf, IoError> {
+    Ok(known_folder(&FOLDERID_System)?.join("netsh.exe"))
+}
+
+fn netsh_command(arguments: &[OsString]) -> Result<Command, IoError> {
+    let mut command = Command::new(netsh_path()?);
+    command.args(arguments).creation_flags(CREATE_NO_WINDOW);
+    Ok(command)
+}
+
+fn netsh(arguments: &[OsString]) -> std::io::Result<()> {
+    let output = netsh_command(arguments)?.output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(IoError::other(format!(
+        "netsh {arguments:?}: {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout).trim()
+    )))
+}
+
+fn installed_dir() -> Result<PathBuf, IoError> {
+    Ok(known_folder(&FOLDERID_ProgramFiles)?.join(SERVICE_NAME))
+}
+
+fn known_folder(id: &GUID) -> Result<PathBuf, IoError> {
+    let mut raw: PWSTR = null_mut();
+    // SAFETY: the folder id is static and `raw` is a valid out-pointer. A string it receives is
+    // NUL-terminated, read within its bounds, and freed once, after it is copied into a path.
+    let status = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT as u32, null_mut(), &mut raw) };
+    let folder = if status >= 0 && !raw.is_null() {
+        let wide = unsafe {
+            let len = (0..).take_while(|&at| *raw.add(at) != 0).count();
+            std::slice::from_raw_parts(raw, len)
+        };
+        Ok(PathBuf::from(OsString::from_wide(wide)))
+    } else {
+        Err(IoError::from_raw_os_error(status))
+    };
+    unsafe { CoTaskMemFree(raw.cast()) };
+    folder
+}
+
 /// The SCM side of the Linux unit's `Restart=on-failure`; a clean stop stays stopped.
 fn crash_recovery() -> ServiceFailureActions {
     let restart = ServiceAction {
@@ -201,7 +301,13 @@ fn crash_recovery() -> ServiceFailureActions {
 fn uninstall_service() -> Result<()> {
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
         .context("open Windows service manager")?;
-    remove_existing_service(&manager)
+    remove_existing_service(&manager)?;
+    let destination = installed_dir().context("locate Program Files")?;
+    if let Err(error) = remove_rule(&destination.join(env!("CORE_NAME")), netsh) {
+        eprintln!("could not remove the Windows Firewall rule: {error}");
+    }
+    remove_install_dir(&destination)
+        .with_context(|| format!("remove the helper copy in {}", destination.display()))
 }
 
 fn remove_existing_service(manager: &ServiceManager) -> Result<()> {
@@ -310,5 +416,25 @@ fn service_status(
         checkpoint,
         wait_hint,
         process_id: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn registers_under_the_name_the_app_looks_for() {
+        assert_eq!(SERVICE_NAME, env!("HELPER_SERVICE_NAME"));
+    }
+
+    #[test]
+    fn netsh_is_the_one_in_the_system_directory() {
+        let command = netsh_command(&[]).unwrap();
+        let program = Path::new(command.get_program());
+        assert!(program.is_absolute());
+        assert_eq!(program, netsh_path().unwrap());
+        assert!(program.is_file());
     }
 }

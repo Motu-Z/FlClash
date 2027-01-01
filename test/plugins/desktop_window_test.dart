@@ -1,6 +1,6 @@
+import 'package:bridge/window.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rust_api/window.dart';
 
 import '../helpers/fake_desktop_window.dart';
 
@@ -8,10 +8,10 @@ class _RecordingListener with WindowListener {
   final List<String> log = <String>[];
 
   @override
-  void onWindowEvent(WindowEvent event) => log.add('event:${event.name}');
+  void onWindowClose() => log.add('close');
 
   @override
-  void onWindowClose() => log.add('close');
+  void onWindowMaximize() => log.add('maximize');
 
   @override
   void onWindowGeometryChanged() => log.add('geometryChanged');
@@ -63,7 +63,7 @@ void main() {
     );
   });
 
-  test('events reach the generic and the dedicated callback in order', () {
+  test('events reach their callbacks in order', () {
     final listener = _RecordingListener();
     window.addListener(listener);
 
@@ -76,17 +76,11 @@ void main() {
       ..emit(WindowEvent.screensSeen);
 
     expect(listener.log, [
-      'event:close',
       'close',
-      'event:geometryChanged',
       'geometryChanged',
-      'event:shouldTerminate',
       'shouldTerminate',
-      'event:activate',
       'activate',
-      'event:screensUnseen',
       'screensUnseen',
-      'event:screensSeen',
       'screensSeen',
     ]);
   });
@@ -101,7 +95,7 @@ void main() {
       ..emit(WindowEvent.maximize);
 
     expect(first.calls, 1);
-    expect(second.log, ['event:maximize', 'event:maximize']);
+    expect(second.log, ['maximize', 'maximize']);
     expect(window.listeners, [second]);
   });
 }

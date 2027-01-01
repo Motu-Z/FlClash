@@ -67,7 +67,6 @@ DnsFilterController dnsFilters() => ConditionFilterController(
   statusHolds: (status, item) => status.holds(item),
   showsText: (count) => currentAppLocalizations.dnsConditionShows(count),
   valuesInText: (field) => currentAppLocalizations.dnsConditionValuesIn(field),
-  conditionTip: () => currentAppLocalizations.dnsConditionTip,
   fieldOf: (kind) => switch (kind) {
     RecordFacetKind.type => DnsField.type,
     RecordFacetKind.initiator => DnsField.initiator,
@@ -122,7 +121,8 @@ class DnsQueryList extends StatelessWidget {
             illustration: NullStatusIllustration.dns,
           ),
           controller: scrollController,
-          timeAt: (fraction) => recordAtFraction(dnsQueries, fraction).time,
+          hintAt: (fraction) =>
+              recordAtFraction(dnsQueries, fraction).time.showFull,
           following: feed.following,
           onStopFollowing: () => feed.following = false,
           onFollow: onFollow,
@@ -170,6 +170,7 @@ class DnsQueryRow extends StatelessWidget {
     final row = DecorationListItem(
       isSelected: selected,
       leading: LabelWell(label: dnsQuery.type),
+      minVerticalPadding: listTwoLineRowVerticalPadding,
       title: Text(
         dnsQuery.domain,
         maxLines: 1,

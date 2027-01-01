@@ -1,14 +1,15 @@
 import 'dart:async';
-import 'dart:io';
 
+import 'package:bridge/link.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
-import 'package:rust_api/link.dart';
+import 'package:system/system.dart';
 
-import 'constant.dart';
-import 'print.dart';
-import 'protocol.dart';
+import 'mitm_module_file.dart';
 import 'string.dart';
+import 'system.dart';
+
+/// `SCHEMES` in `services/host/src/desktop/links/mod.rs`.
+const protocolSchemes = ['clash', 'clashmeta', 'flclash'];
 
 String? profileUrlFromQrCodes(Iterable<String?> values) {
   for (final value in values) {
@@ -24,52 +25,27 @@ String? profileUrlFromQrCodes(Iterable<String?> values) {
       continue;
     }
     final url = _installConfigUrl(uri);
-    if (url != null && url.isUrl) {
+    if (url != null) {
       return url;
     }
   }
   return null;
 }
 
+final _linkControlChars = RegExp(r'[\x00-\x1F\x7F\u202A-\u202E\u2066-\u2069]');
+
 String? _installConfigUrl(Uri uri) {
   if (uri.host != 'install-config') {
     return null;
   }
   final url = uri.queryParameters['url']?.trim();
-  return url == null || url.isEmpty ? null : url;
-}
-
-const _linkChannel = MethodChannel('$packageName/link');
-
-/// The links Android hands MainActivity. The plugin holds those that come
-/// before `takeLinks` and pushes the rest, holding again any nobody takes.
-@visibleForTesting
-Stream<Uri> androidLinks([MethodChannel channel = _linkChannel]) {
-  late final StreamController<Uri> controller;
-  void add(Object? link) {
-    final uri = link is String ? Uri.tryParse(link) : null;
-    if (uri != null) {
-      controller.add(uri);
-    }
+  if (url == null ||
+      url.isEmpty ||
+      _linkControlChars.hasMatch(url) ||
+      !(url.isUrl || url.isShareLink)) {
+    return null;
   }
-
-  controller = StreamController<Uri>(
-    onListen: () async {
-      channel.setMethodCallHandler((call) async {
-        if (call.method != 'link') {
-          throw MissingPluginException();
-        }
-        add(call.arguments);
-      });
-      final pending = await channel.invokeListMethod<String>('takeLinks');
-      pending?.forEach(add);
-    },
-    onCancel: () {
-      channel.setMethodCallHandler(null);
-      return controller.close();
-    },
-  );
-  return controller.stream;
+  return url;
 }
 
 class LinkManager {
@@ -79,26 +55,38 @@ class LinkManager {
   LinkManager._internal();
 
   @visibleForTesting
-  Stream<Uri> Function() uriLinkStream = () =>
-      Platform.isAndroid ? androidLinks() : desktopLinks();
+  Stream<Uri> Function() uriLinkStream = () => switch (system.hostKind) {
+    HostKind.android || HostKind.tunnelExtension => openedLinks(),
+    HostKind.desktop => desktopLinks(),
+  };
 
   Future<void> initAppLinksListen(
     Function(String url) installConfigCallBack,
+    Function(String url) installModuleCallBack,
   ) async {
     destroy();
     subscription = uriLinkStream().listen((uri) {
-      _handle(uri, installConfigCallBack);
+      _handle(uri, installConfigCallBack, installModuleCallBack);
     });
   }
 
-  void _handle(Uri uri, Function(String url) installConfigCallBack) {
+  void _handle(
+    Uri uri,
+    Function(String url) installConfigCallBack,
+    Function(String url) installModuleCallBack,
+  ) {
     if (!protocolSchemes.contains(uri.scheme)) {
       return;
     }
-    commonPrint.log('onAppLink: $uri');
+
     final url = _installConfigUrl(uri);
     if (url != null) {
       installConfigCallBack(url);
+      return;
+    }
+    final moduleUrl = mitmModuleUrls('$uri').firstOrNull;
+    if (moduleUrl != null) {
+      installModuleCallBack(moduleUrl);
     }
   }
 

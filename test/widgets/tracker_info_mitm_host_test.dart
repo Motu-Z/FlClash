@@ -1,4 +1,5 @@
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/connection/tracker_info_detail.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -14,11 +15,10 @@ import '../helpers/test_profiles.dart';
 TrackerInfo _tracker({
   String network = 'tcp',
   String host = 'app.example.com',
-  bool mitm = false,
-  bool mitmRefused = false,
+  ConnectionDecryption? decryption,
 }) {
   return TrackerInfo(
-    id: 'id',
+    id: 1,
     upload: 0,
     download: 0,
     start: DateTime.utc(2026),
@@ -27,8 +27,7 @@ TrackerInfo _tracker({
       host: host,
       destinationIP: '1.1.1.1',
       destinationPort: '443',
-      mitm: mitm,
-      mitmRefused: mitmRefused,
+      decryption: decryption,
     ),
     chains: const ['DIRECT'],
     rule: 'Match',
@@ -79,59 +78,59 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  if (rsFeature) {
-    testWidgets('a host not yet listed is added ahead of the list', (
+  testWidgets('a host not yet listed is added ahead of the list', (
+    tester,
+  ) async {
+    await pumpDetail(
       tester,
-    ) async {
-      await pumpDetail(
-        tester,
-        _tracker(),
-        mitm: const Mitm(enable: true, hostname: ['other.example.com']),
-      );
+      _tracker(),
+      mitm: const Mitm(enable: true, hostname: ['other.example.com']),
+    );
 
-      await confirm(tester, currentAppLocalizations.mitmDecryptHost);
+    await confirm(tester, currentAppLocalizations.mitmDecryptHost);
 
-      expect(saved().hostname, ['app.example.com', 'other.example.com']);
-      expect(
-        find.text(currentAppLocalizations.mitmExcludeHost),
-        findsOneWidget,
-      );
-    });
-  }
+    expect(saved().hostname, ['app.example.com', 'other.example.com']);
+    expect(find.text(currentAppLocalizations.mitmExcludeHost), findsOneWidget);
+  });
 
-  if (rsFeature) {
-    testWidgets('a refused host says so and is excluded ahead of the list', (
+  testWidgets('a refused host says so and is excluded ahead of the list', (
+    tester,
+  ) async {
+    await pumpDetail(
       tester,
-    ) async {
-      await pumpDetail(
-        tester,
-        _tracker(mitmRefused: true),
-        mitm: const Mitm(enable: true, hostname: ['*.example.com']),
-      );
+      _tracker(
+        decryption: const ConnectionDecryption(
+          outcome: DecryptionOutcome.failed,
+          reason: UndecryptedReason.refused,
+        ),
+      ),
+      mitm: const Mitm(enable: true, hostname: ['*.example.com']),
+    );
 
-      expect(
-        find.text(currentAppLocalizations.mitmClientRefusedCertificate),
-        findsOneWidget,
-      );
-      await confirm(tester, currentAppLocalizations.mitmExcludeHost);
+    expect(
+      find.text(currentAppLocalizations.mitmClientRefusedCertificate),
+      findsOneWidget,
+    );
+    await confirm(tester, currentAppLocalizations.mitmExcludeHost);
 
-      expect(saved().hostname, ['-app.example.com', '*.example.com']);
-    });
-  }
+    expect(saved().hostname, ['-app.example.com', '*.example.com']);
+  });
 
-  if (rsFeature) {
-    testWidgets('an excluded host can be decrypted again', (tester) async {
-      await pumpDetail(
-        tester,
-        _tracker(mitm: true),
-        mitm: const Mitm(enable: true, hostname: ['-app.example.com']),
-      );
+  testWidgets('an excluded host can be decrypted again', (tester) async {
+    await pumpDetail(
+      tester,
+      _tracker(
+        decryption: const ConnectionDecryption(
+          outcome: DecryptionOutcome.decrypted,
+        ),
+      ),
+      mitm: const Mitm(enable: true, hostname: ['-app.example.com']),
+    );
 
-      await confirm(tester, currentAppLocalizations.mitmDecryptHost);
+    await confirm(tester, currentAppLocalizations.mitmDecryptHost);
 
-      expect(saved().hostname, ['app.example.com']);
-    });
-  }
+    expect(saved().hostname, ['app.example.com']);
+  });
 
   testWidgets('nothing is offered without MITM, a host, or TCP', (
     tester,

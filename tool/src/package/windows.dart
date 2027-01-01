@@ -144,11 +144,20 @@ TargetPlan planZip(PackageContext context) {
       Task(
         'zip the contents of $bundle into ${context.outputPath(name)}',
         () async {
-          final encoder = ZipFileEncoder();
-          await encoder.zipDirectory(
+          const level = ZipFileEncoder.gzip;
+          final encoder = ZipFileEncoder()
+            ..create(context.outputPath(name), level: level);
+          await encoder.addDirectory(
             Directory(bundle),
-            filename: context.outputPath(name),
+            includeDirName: false,
+            level: level,
           );
+          await encoder.addFile(
+            File(context.path('windows/packaging/zip/README.txt')),
+            'portable/README.txt',
+            level,
+          );
+          await encoder.close();
         },
       ),
     ],

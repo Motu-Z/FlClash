@@ -24,11 +24,24 @@ class ListEditorPage<T, K> extends ConsumerStatefulWidget {
   final VoidCallback? onQuickEdit;
   final List<PopupMenuItem> addMenuItems;
   final String emptyLabel;
-  final double? itemExtent;
+  final NullStatusIllustration emptyIllustration;
+  final Widget? emptyAction;
+  final Widget? prototypeItem;
   final K Function(T item) idOf;
   final void Function(Set<K> ids)? onDelete;
+
+  /// What to ask before [onDelete], in place of naming the page.
+  final Future<String> Function(Set<K> ids)? deleteMessageOf;
   final Iterable<String?> Function(T item)? searchFieldsOf;
   final List<PopupMenuItem> Function(T item)? menuItemsOf;
+
+  /// Read-only sliver sections after the items, built for the search on; null
+  /// while they are still being read.
+  final List<Widget>? Function(WidgetRef ref, SearchQuery query)? sectionsOf;
+
+  /// Heads the items on a page with [sectionsOf] from its first frame, unless the
+  /// sections come back empty, so sections arriving only add to the list.
+  final String? itemsTitle;
 
   const ListEditorPage({
     super.key,
@@ -40,11 +53,16 @@ class ListEditorPage<T, K> extends ConsumerStatefulWidget {
     this.onQuickEdit,
     this.addMenuItems = const [],
     required this.emptyLabel,
-    this.itemExtent,
+    this.emptyIllustration = NullStatusIllustration.data,
+    this.emptyAction,
+    this.prototypeItem,
     required this.idOf,
     this.onDelete,
+    this.deleteMessageOf,
     this.searchFieldsOf,
     this.menuItemsOf,
+    this.sectionsOf,
+    this.itemsTitle,
   });
 
   @override
@@ -55,6 +73,7 @@ class ListEditorPage<T, K> extends ConsumerStatefulWidget {
 class _ListEditorPageState<T, K> extends ConsumerState<ListEditorPage<T, K>> {
   late final ScrollController _scrollController;
   var _query = SearchQuery('');
+  bool? _openedWithItems;
   final _searchTexts = Expando<String>();
   var _selected = <K>{};
 
@@ -111,14 +130,13 @@ class _ListEditorPageState<T, K> extends ConsumerState<ListEditorPage<T, K>> {
     Set<K> ids, {
     required Set<K> kept,
   }) async {
-    final res = await dialogs.showMessage(
-      message: TextSpan(
-        text: context.appLocalizations.deleteMultipTip(widget.title),
-      ),
-      destructive: true,
-      confirmText: context.appLocalizations.delete,
-    );
-    if (res != true || !mounted) {
+    final tip = context.appLocalizations.deleteMultipTip(widget.title);
+    final message = await widget.deleteMessageOf?.call(ids) ?? tip;
+    if (!mounted) {
+      return;
+    }
+    final confirmed = await dialogs.confirmDelete(message);
+    if (!confirmed || !mounted) {
       return;
     }
     onDelete(ids);
@@ -126,6 +144,12 @@ class _ListEditorPageState<T, K> extends ConsumerState<ListEditorPage<T, K>> {
       _selected = kept;
     });
   }
+
+  NullStatus get _nullStatus => NullStatus(
+    label: widget.emptyLabel,
+    illustration: widget.emptyIllustration,
+    action: widget.emptyAction,
+  );
 
   Widget _buildItem(
     BuildContext context,
@@ -181,8 +205,13 @@ class _ListEditorPageState<T, K> extends ConsumerState<ListEditorPage<T, K>> {
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     final loadedItems = widget.itemsOf(ref);
+    _openedWithItems ??= loadedItems != null;
     final items = _visibleItems(loadedItems ?? const []);
     final isSearching = widget.searchFieldsOf != null && _query.isNotEmpty;
+    final sectionsOf = widget.sectionsOf;
+    final builtSections = sectionsOf == null
+        ? const <Widget>[]
+        : sectionsOf(ref, _query);
     final selected = _liveSelection(loadedItems);
     final visibleSelected = isSearching ? _liveSelection(items) : selected;
     final isSelecting = selected.isNotEmpty;
@@ -206,67 +235,75 @@ class _ListEditorPageState<T, K> extends ConsumerState<ListEditorPage<T, K>> {
         tooltip: appLocalizations.selectAll,
       ),
     ];
-    return Scaffold(
-      canSort:
-          widget.menuItemsOf != null &&
-          !isSelecting &&
-          (loadedItems?.length ?? 0) > 1,
-      title: widget.title,
-      searchState: widget.searchFieldsOf != null
-          ? AppBarSearchState(onSearch: _handleSearch)
+    return PopGuard(
+      onPop: isSelecting
+          ? (_) {
+              setState(() => _selected = {});
+              return false;
+            }
           : null,
-      actions: [
-        if (!isSelecting)
-          ListEditorAddAction(
-            onAdd: widget.onAdd,
-            onQuickEdit: widget.onQuickEdit,
-            menuItems: widget.addMenuItems,
-          ),
-      ],
-      selectionActions: isSelecting ? selectionActions : const [],
-      body: NullStatusSwitcher(
-        isLoading: loadedItems == null,
-        isEmpty: items.isEmpty,
-        isSearching: isSearching,
-        nullStatus: NullStatus(
-          label: widget.emptyLabel,
-          illustration: NullStatusIllustration.data,
-        ),
-        child: _RowsAfterPush(
-          child: Builder(
-            builder: (context) {
-              final rowAt = _rowsOf(
-                context,
-                items,
-                selected,
-                reorderable: !isSearching,
-              );
-              return Scrollbar(
-                controller: _scrollController,
-                child: ArrivalCacheExtentBuilder(
-                  builder: (cacheExtent) => isSearching
-                      ? _buildSearchResults(context, items, rowAt, cacheExtent)
-                      : _buildReorderableList(
-                          context,
+      child: Scaffold(
+        canSort:
+            widget.menuItemsOf != null &&
+            !isSelecting &&
+            (loadedItems?.length ?? 0) > 1,
+        title: widget.title,
+        searchState: widget.searchFieldsOf != null
+            ? AppBarSearchState(onSearch: _handleSearch)
+            : null,
+        actions: [
+          if (!isSelecting)
+            ListEditorAddAction(
+              onAdd: widget.onAdd,
+              onQuickEdit: widget.onQuickEdit,
+              menuItems: widget.addMenuItems,
+            ),
+        ],
+        selectionActions: isSelecting ? selectionActions : const [],
+        body: _SectionsGate(
+          deferred: sectionsOf != null && items.isNotEmpty,
+          read: builtSections != null,
+          builder: (showsSections) {
+            final sectionsOrNull = showsSections ? builtSections : null;
+            final sections = sectionsOrNull ?? const <Widget>[];
+            return NullStatusSwitcher(
+              isLoading:
+                  loadedItems == null ||
+                  sectionsOrNull == null && items.isEmpty,
+              isEmpty: items.isEmpty && sections.isEmpty,
+              isSearching: isSearching,
+              nullStatus: _nullStatus,
+              child: _RowsAfterPush(
+                defers: _openedWithItems!,
+                child: Builder(
+                  builder: (context) {
+                    final rowAt = _rowsOf(
+                      context,
+                      items,
+                      selected,
+                      reorderable: !isSearching,
+                    );
+                    return Scrollbar(
+                      controller: _scrollController,
+                      child: ArrivalCacheExtentBuilder(
+                        builder: (cacheExtent) => _buildList(
                           items,
                           rowAt,
                           cacheExtent,
+                          sectionsOrNull,
+                          reorderable: !isSearching,
                         ),
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
   }
-
-  EdgeInsets _listPadding(BuildContext context) => EdgeInsets.fromLTRB(
-    16,
-    context.contentTopPadding,
-    16,
-    24 + context.bottomInset,
-  );
 
   /// Reuses each row it builds, so the list settling on its own rebuilds none.
   Widget Function(int index) _rowsOf(
@@ -286,40 +323,53 @@ class _ListEditorPageState<T, K> extends ConsumerState<ListEditorPage<T, K>> {
     );
   }
 
-  Widget _buildReorderableList(
-    BuildContext context,
+  // Indices among the matches of a search cannot be mapped back onto the full
+  // list, so a filtered list is not reorderable. It changes its rows inside one
+  // scroll view, which stays where it was.
+  Widget _buildList(
     List<T> items,
     Widget Function(int index) rowAt,
     ScrollCacheExtent? cacheExtent,
-  ) {
-    return PrismReorderableListView(
+    List<Widget>? sections, {
+    required bool reorderable,
+  }) {
+    final itemsTitle = widget.itemsTitle;
+    return CustomScrollView(
       controller: _scrollController,
-      padding: _listPadding(context),
       scrollCacheExtent: cacheExtent,
-      itemBuilder: (_, index) => rowAt(index),
-      itemExtent: widget.itemExtent,
-      itemCount: items.length,
-      proxyDecorator: (child, index, animation) =>
-          commonProxyDecorator(rowAt(index), index, animation),
-      onReorderItem: widget.onReorder,
-    );
-  }
-
-  // Indices here are positions among the matches, which onReorder cannot
-  // map back onto the full list, so a filtered list is not reorderable.
-  Widget _buildSearchResults(
-    BuildContext context,
-    List<T> items,
-    Widget Function(int index) rowAt,
-    ScrollCacheExtent? cacheExtent,
-  ) {
-    return PrismListView(
-      controller: _scrollController,
-      padding: _listPadding(context),
-      scrollCacheExtent: cacheExtent,
-      itemBuilder: (_, index) => rowAt(index),
-      itemExtent: widget.itemExtent,
-      itemCount: items.length,
+      semanticChildCount: widget.sectionsOf == null ? items.length : null,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverSections(
+            padded: false,
+            bottom: 24,
+            slivers: [
+              if (itemsTitle != null &&
+                  items.isNotEmpty &&
+                  sections?.isEmpty != true)
+                SliverToBoxAdapter(child: ListHeader(title: itemsTitle)),
+              if (items.isNotEmpty)
+                if (reorderable)
+                  SliverPrismReorderableList(
+                    itemBuilder: (_, index) => rowAt(index),
+                    prototypeItem: widget.prototypeItem,
+                    itemCount: items.length,
+                    proxyDecorator: (child, index, animation) =>
+                        commonProxyDecorator(rowAt(index), index, animation),
+                    onReorderItem: widget.onReorder,
+                  )
+                else
+                  SliverPrismList(
+                    itemBuilder: (_, index) => rowAt(index),
+                    prototypeItem: widget.prototypeItem,
+                    itemCount: items.length,
+                  ),
+              ...?sections,
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -381,8 +431,10 @@ class ListEditorAddAction extends StatelessWidget {
 /// Only this element depends on the route, so the page does not rebuild when
 /// another page covers or uncovers it.
 class _RowsAfterPush extends StatefulWidget {
-  const _RowsAfterPush({required this.child});
+  const _RowsAfterPush({required this.defers, required this.child});
 
+  /// False for rows read after the page, whose first frame is behind them.
+  final bool defers;
   final Widget child;
 
   @override
@@ -401,7 +453,8 @@ class _RowsAfterPushState extends State<_RowsAfterPush> {
     }
     _checked = true;
     final animation = ModalRoute.of(context)?.animation;
-    if (animation == null ||
+    if (!widget.defers ||
+        animation == null ||
         animation.status != AnimationStatus.forward ||
         animation.value > 0) {
       return;
@@ -419,4 +472,60 @@ class _RowsAfterPushState extends State<_RowsAfterPush> {
     ready: _ready,
     child: _ready ? widget.child : const SizedBox.shrink(),
   );
+}
+
+/// Mounts sections read after the page mounted once the route has settled,
+/// so a screen of rows never lands in a moving frame. It keeps what it built
+/// while only the route changes.
+class _SectionsGate extends StatefulWidget {
+  const _SectionsGate({
+    required this.deferred,
+    required this.read,
+    required this.builder,
+  });
+
+  final bool deferred;
+  final bool read;
+  final Widget Function(bool showsSections) builder;
+
+  @override
+  State<_SectionsGate> createState() => _SectionsGateState();
+}
+
+class _SectionsGateState extends State<_SectionsGate>
+    with RouteMotionHoldMixin<_SectionsGate> {
+  late var _shows = !widget.deferred || widget.read;
+  var _requested = false;
+  Widget? _built;
+
+  @override
+  void didUpdateWidget(_SectionsGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _built = null;
+  }
+
+  void _request() {
+    if (_requested) {
+      return;
+    }
+    _requested = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        updateWhenRouteSettled(
+          () => setState(() {
+            _shows = true;
+            _built = null;
+          }),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.read && !_shows) {
+      _request();
+    }
+    return _built ??= widget.builder(_shows);
+  }
 }

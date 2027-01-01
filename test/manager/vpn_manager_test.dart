@@ -1,10 +1,12 @@
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/core/backend.dart';
 import 'package:fl_clash/manager/vpn_manager.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
+import 'package:fl_clash/providers/core.dart';
+import 'package:fl_clash/providers/run.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
 import 'package:flutter/widgets.dart';
@@ -12,39 +14,54 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/banner.dart';
 import 'package:prism_ui/prism_ui.dart';
+
+import '../helpers/fake_tunnel.dart';
+import '../helpers/shown_run.dart';
 import '../helpers/test_app.dart';
+import '../helpers/vpn_options.dart';
 
 class _RestartRecordingSetupAction extends SetupAction {
   int restarts = 0;
+  final restarted = <int>[];
 
   @override
-  Future<void> restartVpn() async {
-    restarts++;
-  }
+  Future<void> restartTunnel(TunnelRestartTarget target) async =>
+      restarted.add(target.epoch);
+
+  @override
+  Future<void> restartVpn() async => restarts++;
+}
+
+class _RefusableOptions extends VpnOptionsOfSettings {
+  void take(VpnTunnel tunnel, {bool allowBypass = false}) =>
+      state = state!.copyWith(tunnel: tunnel, allowBypass: allowBypass);
 }
 
 void main() {
   late ProviderContainer container;
   late _RestartRecordingSetupAction setupAction;
 
+  late CoreHosting hosting;
+
   setUp(() {
+    hosting = const ChildProcessHosting();
     setupAction = _RestartRecordingSetupAction();
     container = ProviderContainer(
       overrides: [
         setupActionProvider.overrideWith(() => setupAction),
-        // Bypassing private addresses computes the routes in Isolate.run, which
-        // the fake clock never lets finish.
-        networkSettingProvider.overrideWithBuild(
-          (_, _) => const NetworkProps(bypassPrivateRoute: false),
-        ),
+        coreHostingProvider.overrideWith((_) => hosting),
+        vpnOptionsStateProvider.overrideWith(_RefusableOptions.new),
+        runStateProvider.overrideWith(ShownRun.new),
       ],
     );
     globalState.container = container;
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
   });
 
   tearDown(() => container.dispose());
 
   Future<void> pumpVpnManager(WidgetTester tester) async {
+    container.listen(vpnOptionsStateProvider, (_, _) {});
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -79,11 +96,11 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   }
 
-  void startService() {
-    container.read(runningVpnOptionsProvider.notifier).value = container
-        .read(vpnOptionsProvider)
-        .requireValue;
-  }
+  void showRun({required bool isStale}) => container.shownRun.show({
+    'running': true,
+    'ready': true,
+    'stale': isStale,
+  });
 
   void updateVpn(VpnProps Function(VpnProps state) update) {
     container.read(vpnSettingProvider.notifier).update(update);
@@ -91,16 +108,23 @@ void main() {
 
   Finder tip() => find.text(currentAppLocalizations.vpnConfigChangeDetected);
 
-  testWidgets('a change the running service reads asks for a restart', (
+  testWidgets('each change of what the VPN runs with asks for a restart', (
     tester,
   ) async {
     await pumpVpnManager(tester);
-    startService();
+    showRun(isStale: false);
+    await settle(tester);
+    expect(tip(), findsNothing);
+
+    showRun(isStale: true);
+    await settle(tester);
+    expect(tip(), findsOneWidget);
+    await outlastTip(tester);
+    expect(tip(), findsNothing);
 
     updateVpn((state) => state.copyWith(ipv6: !state.ipv6));
     await settle(tester);
     expect(tip(), findsOneWidget);
-
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(tip());
     await tester.pump();
@@ -108,110 +132,88 @@ void main() {
     await drainTimers(tester);
   });
 
-  testWidgets('a mixed port change asks for a restart under a system proxy', (
+  testWidgets('an app opened on a VPN that is out of date offers the restart', (
     tester,
   ) async {
+    showRun(isStale: true);
     await pumpVpnManager(tester);
-    startService();
-
-    container
-        .read(patchClashConfigProvider.notifier)
-        .update((state) => state.copyWith(mixedPort: state.mixedPort + 1));
     await settle(tester);
-
     expect(tip(), findsOneWidget);
     await drainTimers(tester);
   });
 
-  testWidgets('a route change asks once its routes are computed', (
+  testWidgets('a network the extension does not run asks for a restart', (
     tester,
   ) async {
+    hosting = TunnelHosting(FakeTunnelHost());
+    container.invalidate(coreHostingProvider);
     await pumpVpnManager(tester);
-    startService();
-
-    container
-        .read(patchClashConfigProvider.notifier)
-        .update(
-          (state) => state.copyWith(
-            tun: state.tun.copyWith(routeAddress: const ['10.0.0.0/8']),
-          ),
-        );
-    await tester.pump();
-    expect(container.read(vpnOptionsProvider).isLoading, isTrue);
-    expect(tip(), findsNothing);
-
-    for (var i = 0; i < 100 && tip().evaluate().isEmpty; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-    expect(tip(), findsOneWidget);
-    await drainTimers(tester);
-  });
-
-  testWidgets('no tip while no service is running', (tester) async {
-    await pumpVpnManager(tester);
-
     updateVpn((state) => state.copyWith(ipv6: !state.ipv6));
     await settle(tester);
-
     expect(tip(), findsNothing);
-    await drainTimers(tester);
-  });
 
-  testWidgets('no tip for what the service never reads', (tester) async {
-    await pumpVpnManager(tester);
-    startService();
-
-    updateVpn(
-      (state) => state.copyWith(
-        accessControlProps: state.accessControlProps.copyWith(
-          sort: AccessSortType.name,
-          isFilterSystemApp: !state.accessControlProps.isFilterSystemApp,
-        ),
-      ),
+    final standing = (await container.read(tunnelStandingProvider.future))!;
+    container.read(tunnelUpProvider.notifier).value = connectedAt(
+      3,
+      network: standing.revision!,
     );
     await settle(tester);
-
     expect(tip(), findsNothing);
-    await drainTimers(tester);
-  });
-
-  testWidgets('changing back to what the service runs asks for nothing', (
-    tester,
-  ) async {
-    await pumpVpnManager(tester);
-    startService();
 
     updateVpn((state) => state.copyWith(ipv6: !state.ipv6));
     await settle(tester);
     expect(tip(), findsOneWidget);
-    await outlastTip(tester);
-    expect(tip(), findsNothing);
-
-    updateVpn((state) => state.copyWith(ipv6: !state.ipv6));
-    await settle(tester);
-
-    expect(tip(), findsNothing);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(tip());
+    await tester.pump();
+    expect(setupAction.restarted, [3]);
     await drainTimers(tester);
   });
 
-  testWidgets('a restart measures later changes against the new options', (
+  testWidgets('settings a VPN that is up cannot take are told once', (
     tester,
   ) async {
+    hosting = TunnelHosting(FakeTunnelHost());
+    container.invalidate(coreHostingProvider);
     await pumpVpnManager(tester);
-    startService();
-    updateVpn((state) => state.copyWith(ipv6: !state.ipv6));
+    final options =
+        container.read(vpnOptionsStateProvider.notifier) as _RefusableOptions;
+    final usable = container.read(vpnOptionsStateProvider)!.tunnel;
+    const refused = VpnTunnel.addressRefused(address: 'x');
+    final told = find.text(currentAppLocalizations.tunnelAddressRefused('x'));
+
+    options.take(refused);
     await settle(tester);
+    expect(told, findsNothing, reason: 'the start will say it');
+
+    final standing = (await container.read(tunnelStandingProvider.future))!;
+    expect(standing.network, isNull);
+    options.take(usable);
+    final revision = (await container.read(
+      tunnelStandingProvider.future,
+    ))!.revision!;
+    container.read(tunnelUpProvider.notifier).value = connectedAt(
+      3,
+      network: revision,
+    );
+    await settle(tester);
+    options.take(refused);
+    await settle(tester);
+    expect(told, findsOneWidget);
     await outlastTip(tester);
-    expect(tip(), findsNothing);
+    expect(told, findsNothing);
 
-    startService();
-    updateVpn((state) => state.copyWith(ipv6: !state.ipv6));
+    options.take(refused, allowBypass: true);
     await settle(tester);
+    expect(told, findsNothing);
 
-    expect(tip(), findsOneWidget);
+    options.take(usable);
+    await settle(tester);
+    expect(tip(), findsNothing);
+    options.take(refused);
+    await settle(tester);
+    expect(told, findsOneWidget);
+    expect(setupAction.restarted, isEmpty);
     await drainTimers(tester);
   });
 }

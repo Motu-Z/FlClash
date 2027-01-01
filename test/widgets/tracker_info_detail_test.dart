@@ -26,7 +26,7 @@ void main() {
     final height = ValueNotifier(900.0);
     addTearDown(height.dispose);
     final trackerInfo = TrackerInfo(
-      id: 'id',
+      id: 1,
       start: DateTime.utc(2026),
       metadata: const Metadata(
         network: 'tcp',
@@ -104,7 +104,7 @@ void main() {
         child: TestApp(
           child: TrackerPathSection(
             trackerInfo: TrackerInfo(
-              id: 'id',
+              id: 1,
               start: DateTime.utc(2026),
               metadata: const Metadata(network: 'tcp', host: 'example.com'),
               chains: const ['Tokyo 01', 'Auto'],
@@ -120,5 +120,69 @@ void main() {
       tester.widget<Text>(find.text('38 ms')).style?.fontFeatures,
       contains(const FontFeature.tabularFigures()),
     );
+  });
+
+  testWidgets('a detail says why its connection was not decrypted and that '
+      'one had no request, and nothing of one with requests', (tester) async {
+    tester.view.physicalSize = const Size(500, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final container = ProviderContainer(
+      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+    );
+    addTearDown(container.dispose);
+    globalState.container = container;
+    final appLocalizations = currentAppLocalizations;
+    const decrypted = ConnectionDecryption(
+      outcome: DecryptionOutcome.decrypted,
+    );
+    const relayed = ConnectionDecryption(
+      outcome: DecryptionOutcome.relayed,
+      reason: UndecryptedReason.unaccepted,
+    );
+    final tips = [
+      appLocalizations.undecryptedUnaccepted,
+      appLocalizations.mitmNoRequestTip,
+    ];
+    for (final (decryption, noRequest, shown) in [
+      (relayed, false, tips.first),
+      (decrypted, true, tips.last),
+      (decrypted, false, null),
+    ]) {
+      final trackerInfo = TrackerInfo(
+        id: 1,
+        start: DateTime.utc(2026),
+        closedAt: DateTime.utc(2026, 1, 1, 0, 1),
+        end: ConnectionEnd(
+          reason: ConnectionEndReason.finished,
+          endedAt: DateTime.utc(2026, 1, 1, 0, 1),
+          noRequest: noRequest,
+        ),
+        metadata: Metadata(
+          network: 'tcp',
+          host: 'app.example.com',
+          decryption: decryption,
+        ),
+        chains: const ['DIRECT'],
+        rule: 'Match',
+        rulePayload: '',
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: TestApp(
+            child: TrackerInfoDetailView(
+              key: ValueKey(shown),
+              trackerInfo: trackerInfo,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final tip in tips) {
+        expect(find.text(tip), tip == shown ? findsOneWidget : findsNothing);
+      }
+    }
   });
 }

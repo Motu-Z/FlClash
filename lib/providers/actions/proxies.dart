@@ -1,89 +1,201 @@
 part of '../action.dart';
 
-class _DelayTestTarget {
-  const _DelayTestTarget({
-    required this.proxyName,
-    required this.testUrl,
-    required this.key,
-  });
+/// Thousands of nodes that all time out take longer than any other call.
+const _delaysTestedWithin = Duration(hours: 1);
 
-  final String proxyName;
-  final String testUrl;
-  final String key;
-}
-
-typedef _DelayTestBatch = ({List<Proxy> proxies, String? testUrl});
-
-class _DelayTestJob {
-  _DelayTestJob(Iterable<String> keys, this.timeout) : held = keys.toSet();
-
-  final Set<String> held;
-  final Duration timeout;
-  final Set<String> startedOnDispatch = {};
-  bool cancelled = false;
-}
+typedef _RunMark = ({
+  CoreStatus core,
+  int session,
+  int applies,
+  int configEdits,
+});
 
 @Riverpod(keepAlive: true)
 class ProxiesAction extends _$ProxiesAction {
   CoreController get _core => ref.read(coreHandlerProvider);
 
-  final TaskPool _delayTestPool = TaskPool(maxConcurrentDelayTests);
+  Future<void>? _groupBuild;
 
-  final List<_DelayTestJob> _delayTestJobs = [];
+  Future<void>? _nextGroupBuild;
 
-  final List<Delay> _bufferedDelays = [];
+  /// Outlives a failed watch, so that the next reload reopens it.
+  StreamSubscription<ProxyUpdate>? _groupsFeed;
 
-  final List<String> _bufferedStarts = [];
-
-  final List<String> _bufferedFinishes = [];
-
-  Timer? _delayFlushTimer;
-
-  final Map<String, String> _pendingSelectedRollback = {};
+  Completer<void> _groupsSnapshot = Completer<void>()..complete();
 
   @override
   void build() {
-    ref.onDispose(() => _delayFlushTimer?.cancel());
-    ref.listen(coreStatusProvider, (_, next) {
-      if (next != CoreStatus.connected) {
-        cancelDelayTests();
+    ref.onDispose(_closeGroupsFeed);
+    ref.listen(runStateProvider.select(_markOf), (_, _) => _reopenIfFailed());
+    final tests = host.client
+        .open(delaysWatch)
+        .listen(_showDelayTests, onError: _logDelayTests);
+    ref.onDispose(tests.cancel);
+  }
+
+  void _showDelayTests(
+    WatchFrame<List<DelayTestChange>, DelayTestChange> frame,
+  ) {
+    final pending = ref.read(pendingDelayTestsProvider.notifier);
+    if (frame.snapshot != null) {
+      pending.clear();
+    }
+    final delays = <Delay>[];
+    var isSettled = false;
+    for (final change in [...?frame.snapshot, ...frame.events]) {
+      switch (change) {
+        case DelayTestChangeQueued(:final url, :final proxies):
+          pending.queue(proxies.map((proxy) => delayTestKey(url, proxy)));
+        case DelayTestChangeRunning(:final url, :final proxy):
+          pending.start(delayTestKey(url, proxy));
+        case DelayTestChangeDone(:final url, :final proxy, :final delay):
+          if (delay != null) {
+            delays.add(Delay(url: url, name: proxy, value: delay));
+          }
+          pending.finish(delayTestKey(url, proxy));
+        case DelayTestChangeCleared():
+          delays.clear();
+          pending.clear();
+        case DelayTestChangeSettled():
+          isSettled = true;
       }
-    });
-  }
-
-  void cancelDelayTests() {
-    for (final job in _delayTestJobs) {
-      job.cancelled = true;
-      job.held.clear();
     }
-    _delayFlushTimer?.cancel();
-    _delayFlushTimer = null;
-    _bufferedDelays.clear();
-    _bufferedStarts.clear();
-    _bufferedFinishes.clear();
-    ref.read(pendingDelayTestsProvider.notifier).clear();
-  }
-
-  void _scheduleDelayFlush() {
-    _delayFlushTimer ??= Timer(renderThrottleDuration, _flushDelayResults);
-  }
-
-  void _flushDelayResults() {
-    _delayFlushTimer?.cancel();
-    _delayFlushTimer = null;
-    if (_bufferedDelays.isNotEmpty) {
-      final delays = List.of(_bufferedDelays);
-      _bufferedDelays.clear();
-      ref.read(delayDataSourceProvider.notifier).setDelays(delays);
+    setDelays(delays);
+    if (isSettled) {
+      ref.read(sortNumProvider.notifier).add();
     }
-    if (_bufferedStarts.isNotEmpty || _bufferedFinishes.isNotEmpty) {
-      final started = List.of(_bufferedStarts);
-      final finished = List.of(_bufferedFinishes);
-      _bufferedStarts.clear();
-      _bufferedFinishes.clear();
-      ref
-          .read(pendingDelayTestsProvider.notifier)
-          .apply(started: started, finished: finished);
+  }
+
+  void _logDelayTests(Object error) => commonPrint.log(
+    'The delay tests are not followed: ${compactError(error)}',
+    logLevel: LogLevel.warning,
+  );
+
+  void openGroupsFeed() {
+    if (_groupsFeed != null) {
+      return;
+    }
+    ref.read(proxyWorkerProvider).onFailed = _recoverGroupsFeed;
+    _watchGroups();
+  }
+
+  void _closeGroupsFeed() {
+    unawaited(_groupsFeed?.cancel());
+    _groupsFeed = null;
+    // A cancelled watch reports nothing more.
+    _releaseGroupsWaiters();
+  }
+
+  /// A new watch lists at once what the open one reports only after a debounce.
+  Future<void> reloadGroups() {
+    if (_groupsFeed != null) {
+      _watchGroups();
+    }
+    return groupsListed();
+  }
+
+  static _RunMark _markOf(RunStatus run) => (
+    core: run.core,
+    session: run.session,
+    applies: run.applies,
+    configEdits: run.configEdits,
+  );
+
+  /// A watch that failed has no stream left to say that the config was mended.
+  void _reopenIfFailed() {
+    if (_groupsFeed != null && ref.read(groupsFailureProvider) != null) {
+      _watchGroups();
+    }
+  }
+
+  void _onGroupsFailed(Object error) {
+    commonPrint.log(
+      'proxies feed: ${compactError(error)}',
+      logLevel: coreFailureLogLevel(error),
+    );
+    ref.read(groupsFailureProvider.notifier).value = error;
+    if (_isUnlisted) {
+      ref.read(groupsProvider.notifier).value = const [];
+      ref.read(providersProvider.notifier).value = const [];
+    }
+    _releaseGroupsWaiters();
+  }
+
+  /// A Core with a config still runs what it listed before its watch failed.
+  bool get _isUnlisted =>
+      ref.read(groupsFailureProvider) != null &&
+      !ref.read(runStateProvider).hasConfig;
+
+  Future<void> _syncProviders() async {
+    try {
+      await ref.read(providersProvider.notifier).syncProviders();
+    } catch (error) {
+      commonPrint.log(
+        'providers not listed: ${compactError(error)}',
+        logLevel: coreFailureLogLevel(error),
+      );
+    }
+  }
+
+  Future<void> groupsListed() async {
+    await _groupsSnapshot.future;
+    if (ref.mounted) {
+      await updateGroups();
+    }
+  }
+
+  void _watchGroups() {
+    final updates = _core.api.watchProxies();
+    unawaited(_groupsFeed?.cancel());
+    if (_groupsSnapshot.isCompleted) {
+      _groupsSnapshot = Completer<void>();
+    }
+    final worker = ref.read(proxyWorkerProvider);
+    _groupsFeed = updates.listen(
+      (update) {
+        worker.apply(update);
+        if (update is ProxiesReset) {
+          ref.read(groupsFailureProvider.notifier).value = null;
+          _releaseGroupsWaiters();
+          unawaited(_syncProviders());
+        }
+        unawaited(updateGroups());
+      },
+      onError: _onGroupsFailed,
+      onDone: _releaseGroupsWaiters,
+    );
+  }
+
+  void _releaseGroupsWaiters() {
+    if (!_groupsSnapshot.isCompleted) {
+      _groupsSnapshot.complete();
+    }
+  }
+
+  void _recoverGroupsFeed(Object error) {
+    if (_groupsFeed == null) {
+      return;
+    }
+    commonPrint.log(
+      'proxy worker failed, reopening proxies feed: ${compactError(error)}',
+      logLevel: coreFailureLogLevel(error),
+    );
+    final worker = ref.read(proxyWorkerProvider);
+    // Rearmed only by a good build: a snapshot that always fails would loop.
+    worker
+      ..onFailed = null
+      ..onBuilt = () {
+        worker
+          ..onBuilt = null
+          ..onFailed = _recoverGroupsFeed;
+      };
+    try {
+      _watchGroups();
+    } catch (reopenError) {
+      commonPrint.log(
+        'proxies feed reopen failed: ${compactError(reopenError)}',
+        logLevel: coreFailureLogLevel(reopenError),
+      );
     }
   }
 
@@ -91,62 +203,51 @@ class ProxiesAction extends _$ProxiesAction {
     debouncer.call(FunctionTag.updateGroups, updateGroups, duration: duration);
   }
 
-  void changeProxyDebounce(String groupName, String proxyName) {
-    _pendingSelectedRollback.putIfAbsent(
-      groupName,
-      () => _currentSelectedName(groupName),
-    );
-    ref
-        .read(profilesActionProvider.notifier)
-        .updateCurrentSelectedMap(groupName, proxyName);
-    debouncer.call((FunctionTag.changeProxy, groupName), (
-      String groupName,
-      String proxyName,
-    ) async {
-      await changeProxy(groupName: groupName, proxyName: proxyName);
-      updateGroupsDebounce();
-    }, args: [groupName, proxyName]);
+  /// One build at a time; a call ends with the first build begun after it.
+  Future<void> updateGroups() {
+    if (_nextGroupBuild case final next?) {
+      return next;
+    }
+    final running = _groupBuild;
+    if (running == null) {
+      return _startGroupBuild();
+    }
+    return _nextGroupBuild = running.then((_) {
+      _nextGroupBuild = null;
+      return _startGroupBuild();
+    });
   }
 
-  String _currentSelectedName(String groupName) {
-    return ref.read(currentProfileProvider)?.selectedMap[groupName] ?? '';
-  }
+  Future<void> _startGroupBuild() =>
+      _groupBuild = _buildGroups().whenComplete(() => _groupBuild = null);
 
-  Future<void> updateGroups() async {
+  Future<void> _buildGroups() async {
     try {
-      ref.read(groupsProvider.notifier).value = await retry(
-        task: () async {
-          final sortType = ref.read(
-            proxiesStyleSettingProvider.select((state) => state.sortType),
-          );
-          final delayMap = ref.read(delayDataSourceProvider);
-          final testUrl = ref.read(
-            patchClashConfigProvider.select((state) => state.testUrl),
-          );
-          final selectedMap = ref.read(
-            currentProfileProvider.select((state) => state?.selectedMap ?? {}),
-          );
-          try {
-            return await _core.getProxiesGroups(
-              selectedMap: selectedMap,
-              sortType: sortType,
-              delayMap: delayMap,
-              defaultTestUrl: testUrl,
-            );
-          } catch (e) {
-            commonPrint.log(
-              'updateGroups error: $e',
-              logLevel: coreFailureLogLevel(e),
-            );
-            return [];
-          }
-        },
-        retryIf: (res) => res.isEmpty,
+      final sortType = ref.read(
+        proxiesStyleSettingProvider.select((state) => state.sortType),
       );
+      final DelayMap delayMap = sortType == ProxiesSortType.delay
+          ? ref.read(delayDataSourceProvider)
+          : const {};
+      final groups = await ref
+          .read(proxyWorkerProvider)
+          .build(
+            sortType: sortType,
+            delayMap: delayMap,
+            defaultTestUrl: ref.read(
+              patchClashConfigProvider.select((state) => state.testUrl),
+            ),
+            selectedMap: ref.read(
+              currentProfileProvider.select(
+                (state) => state?.selectedMap ?? {},
+              ),
+            ),
+          );
+      if (groups == null || !ref.mounted || _isUnlisted) {
+        return;
+      }
+      ref.read(groupsProvider.notifier).value = groups;
     } catch (e) {
-      // The Core failure path already runs inside the retry task above; a
-      // throw here only means ref.read hit a disposed container or the
-      // groupsProvider write itself failed.
       commonPrint.log(
         'updateGroups failed: $e',
         logLevel: coreFailureLogLevel(e),
@@ -170,107 +271,93 @@ class ProxiesAction extends _$ProxiesAction {
         .put(currentProfile.copyWith(unfoldSet: value));
   }
 
-  void setDelay(Delay delay) {
-    _bufferedDelays.add(delay);
-    _scheduleDelayFlush();
+  void setDelays(Iterable<Delay> delays) {
+    final listed = ref.read(listedProxiesProvider);
+    final chained = [
+      for (final Delay(:url, :name) in delays)
+        // No group lists the proxies made for a landing.
+        if (listed[name] == null || listed[name]?.dialerProxy != null)
+          delayTestKey(url, name),
+    ];
+    if (chained.isNotEmpty) {
+      final picks = ref.read(groupPicksProvider);
+      ref
+          .read(testedPicksProvider.notifier)
+          .update((state) => {...state, for (final key in chained) key: picks});
+    }
+    ref.read(delayDataSourceProvider.notifier).setDelays(delays);
   }
 
+  /// An empty [proxyName] forgets the pick.
   Future<void> changeProxy({
     required String groupName,
     required String proxyName,
   }) async {
-    final profilesAction = ref.read(profilesActionProvider.notifier);
-    final rollbackName =
-        _pendingSelectedRollback.remove(groupName) ??
-        _currentSelectedName(groupName);
-    profilesAction.updateCurrentSelectedMap(groupName, proxyName);
-    final ChangeProxyResult result;
+    final profile = ref.read(currentProfileProvider);
+    if (profile == null) {
+      return;
+    }
     try {
-      result = await _core.changeProxy(
-        ChangeProxyParams(groupName: groupName, proxyName: proxyName),
-      );
-      if (result.message.isNotEmpty) {
-        throw MessageException(result.message);
-      }
+      await ref
+          .read(profilesProvider.notifier)
+          .pick(profile.id, groupName, proxyName);
     } catch (error) {
       commonPrint.log(
-        'changeProxy($groupName -> $proxyName) failed: $error',
+        'changeProxy($groupName -> $proxyName) failed: ${compactError(error)}',
         logLevel: coreFailureLogLevel(error),
       );
-      profilesAction.updateCurrentSelectedMap(groupName, rollbackName);
       dialogs.showBanner(
         currentAppLocalizations.changeProxyFailedTip,
         level: BannerLevel.error,
       );
       return;
     }
-    if (!result.changed) {
+    if (!ref.mounted) {
       return;
     }
-    try {
-      if (ref.read(appSettingProvider).closeConnections) {
-        await _core.closeConnections();
-      } else {
-        await _core.resetConnections();
-      }
-    } catch (error) {
-      commonPrint.log(
-        'changeProxy($groupName -> $proxyName) connection reset failed: $error',
-        logLevel: coreFailureLogLevel(error),
-      );
-    }
-    // After the reset, which closes the probes out through the tunnel too.
-    ref.read(routeTrackerProvider.notifier).markPicked();
+    updateGroupsDebounce();
   }
+
+  Future<void> retryRuleSets(List<String> names) => globalState.batchRun(
+    names,
+    (name) => host.client.updateProvider(name, ProviderKind.rule),
+    concurrency: maxConcurrentImports,
+    tag: LoadingTag.unloadedRuleSets,
+    labelOf: (name) => name,
+  );
 
   Future<void> updateProvider(
     ExternalProvider provider, {
     bool showLoading = false,
-  }) async {
-    final operation = showLoading
-        ? ref
-              .read(updatingKeysProvider.notifier)
-              .start(provider.updatingKey, scope: UpdatingScope.core)
-        : null;
-    try {
-      final clashProvidersAction = ref.read(
-        clashProvidersActionProvider.notifier,
-      );
-      final ruleSet = await clashProvidersAction.remoteProviderOf(provider);
-      if (ruleSet != null && !await clashProvidersAction.syncRemote(ruleSet)) {
-        return;
-      }
-      await _core.updateExternalProvider(provider.name);
-      ref
-          .read(providersProvider.notifier)
-          .setProvider(await _core.getExternalProvider(provider.name));
-    } finally {
-      if (operation != null) {
-        ref
-            .read(updatingKeysProvider.notifier)
-            .stop(provider.updatingKey, operation);
-      }
-    }
-  }
+  }) => _changeProvider(
+    provider,
+    () => host.client.updateProvider(provider.name, provider.kind),
+    showLoading: showLoading,
+  );
 
   Future<void> sideLoadExternalProvider(
     ExternalProvider provider,
     String data, {
     bool showLoading = false,
+  }) => _changeProvider(
+    provider,
+    () => host.client.sideLoadProvider(provider.name, provider.kind, data),
+    showLoading: showLoading,
+  );
+
+  Future<void> _changeProvider(
+    ExternalProvider provider,
+    Future<void> Function() change, {
+    required bool showLoading,
   }) async {
     final operation = showLoading
-        ? ref
-              .read(updatingKeysProvider.notifier)
-              .start(provider.updatingKey, scope: UpdatingScope.core)
+        ? ref.read(updatingKeysProvider.notifier).start(provider.updatingKey)
         : null;
     try {
-      await _core.sideLoadExternalProvider(
-        providerName: provider.name,
-        data: data,
-      );
+      await change();
       ref
           .read(providersProvider.notifier)
-          .setProvider(await _core.getExternalProvider(provider.name));
+          .setProvider(await _core.api.provider(provider.name, provider.kind));
     } finally {
       if (operation != null) {
         ref
@@ -280,54 +367,67 @@ class ProxiesAction extends _$ProxiesAction {
     }
   }
 
+  Future<Landing?> _movedOf(bool Function(Landing made) test) async {
+    final profileId = ref.read(currentProfileIdProvider);
+    if (profileId == null) {
+      return null;
+    }
+    final made = await ref.read(landingsProvider(profileId).future);
+    return made.firstWhereOrNull((it) => it.moved != null && test(it));
+  }
+
+  /// The name the user knows a proxy by that the Core calls [name].
+  Future<String> knownNameOf(String name) async =>
+      (await _movedOf((made) => made.moved?.name == name))?.front ?? name;
+
   Future<void> addToLocalProxies(String proxyName) async {
     final appLocalizations = currentAppLocalizations;
-    final definition = await _core.getProxyDefinition(proxyName);
+    final overrides = ref.read(currentProfileProvider)?.overrides;
+    final moved = overrides?.proxyExits.containsKey(proxyName) ?? false
+        ? await _movedOf((made) => made.front == proxyName)
+        : null;
+    final definition = await _core.api.proxyDefinition(
+      moved?.moved?.name ?? proxyName,
+    );
     if (definition == null) {
       throw MessageException(
         appLocalizations.customIssueMissingProxies(proxyName),
       );
     }
     final (proxies, groupNames) = await (
-      database.customProxiesDao.query().get(),
-      database.proxyGroupsDao.names().get(),
+      host.client.customProxies(),
+      host.client.proxyGroupNames(),
     ).wait;
     final (:name, :added) = importProxy(
-      definition,
+      moved == null
+          ? definition
+          : ({...definition, 'name': proxyName}..remove('standalone')),
       existing: [for (final proxy in proxies) proxy.definition],
-      groupNames: groupNames.toSet(),
+      groupNames: groupNames,
     );
     if (added == null) {
       dialogs.showBanner(appLocalizations.alreadyInLocalProxies(name));
       return;
     }
-    final order = indexing.generateKeyBetween(
-      proxies.map((proxy) => proxy.order).nonNulls.lastOrNull,
-      null,
-    );
-    await database.customProxies.put(
-      CustomProxy.fromDefinition(added).copyWith(order: order).toCompanion(),
+    await host.client.send(
+      HostApi.proxiesInsert(
+        runs: [
+          RowRun(
+            after: proxies.lastOrNull?.id,
+            rows: [customProxyRow(CustomProxy.fromDefinition(added))],
+          ),
+        ],
+      ),
     );
     dialogs.showBanner(appLocalizations.addedToLocalProxies(name));
   }
 
-  Future<void> proxyDelayTest(Proxy proxy, [String? testUrl]) {
-    return _runDelayTests([
-      (proxies: [proxy], testUrl: testUrl),
-    ]);
-  }
+  /// A tap on one node does not wait behind the tests already queued.
+  Future<void> proxyDelayTest(Proxy proxy, [String? testUrl]) =>
+      _runDelayTests([proxy], testUrl, queued: false);
 
-  Future<void> delayTest(List<Proxy> proxies, [String? testUrl]) async {
-    await _runDelayTests([(proxies: proxies, testUrl: testUrl)]);
-    ref.read(sortNumProvider.notifier).add();
-  }
-
-  Future<void> delayTestGroups(List<Group> groups) async {
-    await _runDelayTests([
-      for (final group in groups) (proxies: group.all, testUrl: group.testUrl),
-    ]);
-    ref.read(sortNumProvider.notifier).add();
-  }
+  Future<void> delayTest(List<Proxy> proxies, [String? testUrl]) =>
+      _runDelayTests(proxies, testUrl);
 
   Future<void> delayTestPageGroup(
     String groupName, {
@@ -354,111 +454,55 @@ class ProxiesAction extends _$ProxiesAction {
     }
   }
 
-  List<_DelayTestTarget> _resolveDelayTestTargets(
-    List<_DelayTestBatch> batches,
+  List<DelayTestBatch> _resolveDelayTests(
+    List<Proxy> proxies,
+    String? testUrl,
   ) {
     final groups = ref.read(groupsProvider);
     final selectedMap = ref.read(
       currentProfileProvider.select((state) => state?.selectedMap ?? {}),
     );
     final seen = <String>{};
-    final targets = <_DelayTestTarget>[];
-    for (final batch in batches) {
-      final fallbackTestUrl = ref.read(realTestUrlProvider(batch.testUrl));
-      for (final proxy in batch.proxies) {
-        final state = computeRealSelectedProxyState(
-          proxy.name,
-          groups: groups,
-          selectedMap: selectedMap,
-        );
-        if (state.proxyName.isEmpty) {
-          continue;
-        }
-        final currentTestUrl = state.testUrl.takeFirstValid([fallbackTestUrl]);
-        final key = delayTestKey(currentTestUrl, state.proxyName);
-        if (!seen.add(key)) {
-          continue;
-        }
-        targets.add(
-          _DelayTestTarget(
-            proxyName: state.proxyName,
-            testUrl: currentTestUrl,
-            key: key,
-          ),
-        );
+    final tests = <DelayTestBatch>[];
+    final fallbackTestUrl = ref.read(realTestUrlProvider(testUrl));
+    for (final proxy in proxies) {
+      final state = computeRealSelectedProxyState(
+        proxy.name,
+        groups: groups,
+        selectedMap: selectedMap,
+      );
+      final url = state.testUrlOr(fallbackTestUrl);
+      if (state.proxyName.isEmpty ||
+          !seen.add(delayTestKey(url, state.proxyName))) {
+        continue;
       }
+      if (tests.lastOrNull?.url != url) {
+        tests.add(DelayTestBatch(url: url, proxies: []));
+      }
+      tests.last.proxies.add(state.proxyName);
     }
-    return targets;
+    return tests;
   }
 
-  Future<void> _runDelayTests(List<_DelayTestBatch> batches) async {
-    final targets = _resolveDelayTestTargets(batches);
-    if (targets.isEmpty) {
+  Future<void> _runDelayTests(
+    List<Proxy> proxies,
+    String? testUrl, {
+    bool queued = true,
+  }) async {
+    final tests = _resolveDelayTests(proxies, testUrl);
+    if (tests.isEmpty) {
       return;
     }
-    final pending = ref.read(pendingDelayTestsProvider.notifier);
-    final job = _DelayTestJob(
-      targets.map((target) => target.key),
-      Duration(milliseconds: ref.read(appSettingProvider).delayTestTimeout),
-    );
-    _delayTestJobs.add(job);
-    // TaskPool.run starts a task synchronously while it has an idle slot.
-    job.startedOnDispatch.addAll(
-      targets.take(_delayTestPool.idleSlots).map((target) => target.key),
-    );
-    pending.apply(acquired: job.held, started: job.startedOnDispatch);
     try {
-      await Future.wait(
-        targets.map(
-          (target) => _delayTestPool.run(() => _runDelayTest(job, target)),
-        ),
+      await host.client.send(
+        HostApi.delaysTest(batches: tests, queued: queued),
+        timeout: _delaysTestedWithin,
       );
-    } finally {
-      _delayTestJobs.remove(job);
-      _flushDelayResults();
-      final abandoned = job.held.toList();
-      job.held.clear();
-      pending.apply(
-        finished: abandoned.where(job.startedOnDispatch.contains),
-        released: abandoned.where(
-          (key) => !job.startedOnDispatch.contains(key),
-        ),
-      );
-    }
-  }
-
-  Future<void> _runDelayTest(_DelayTestJob job, _DelayTestTarget target) async {
-    if (job.cancelled) {
-      return;
-    }
-    if (!job.startedOnDispatch.contains(target.key)) {
-      _bufferedStarts.add(target.key);
-      _scheduleDelayFlush();
-    }
-    try {
-      final delay = await _core.testDelay(
-        TestDelayParams(
-          proxyName: target.proxyName,
-          testUrl: target.testUrl,
-          timeout: job.timeout.inMilliseconds,
-        ),
-      );
-      if (!job.cancelled) {
-        setDelay(delay);
-      }
     } catch (error) {
-      if (error is CoreMethodException && error.isCoreUnavailable) {
-        job.cancelled = true;
-      }
       commonPrint.log(
-        'Delay test failed for ${target.proxyName}: $error',
+        'Delay test failed: ${compactError(error)}',
         logLevel: coreFailureLogLevel(error),
       );
-    } finally {
-      if (job.held.remove(target.key)) {
-        _bufferedFinishes.add(target.key);
-        _scheduleDelayFlush();
-      }
     }
   }
 }

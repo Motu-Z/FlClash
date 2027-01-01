@@ -6,53 +6,60 @@ GroupsState currentGroupsState(Ref ref) {
     patchClashConfigProvider.select((state) => state.mode),
   );
   final groups = ref.watch(groupsProvider);
-  final shown = switch (mode) {
-    Mode.direct => const <Group>[],
-    Mode.global => groups,
-    Mode.rule => groups.where((item) => item.hidden == false),
-  };
-  return GroupsState(value: shown.map(_withoutSelection).toList());
+  return GroupsState(
+    value: EqualUnmodifiableListView<Group>([
+      for (final group in _shownGroups(mode, groups))
+        _unselected[group] ??= _withoutSelection(group),
+    ]),
+  );
 }
 
+/// Any listing has at least GLOBAL, so none at all have not been listed yet.
+@riverpod
+bool groupsKnown(Ref ref) {
+  final isInit = ref.watch(initProvider);
+  final hasFailed = ref.watch(groupsFailureProvider.select((it) => it != null));
+  final hasSome = ref.watch(groupsProvider.select((it) => it.isNotEmpty));
+  return isInit && (hasSome || hasFailed);
+}
+
+/// Whether a Core can test nodes and take what is uploaded.
+@riverpod
+bool coreHasConfig(Ref ref) {
+  return ref.watch(runStateProvider.select((run) => run.hasConfig));
+}
+
+// A group that did not change arrives as the same object.
+final _unselected = Expando<Group>();
+
+Iterable<Group> _shownGroups(Mode mode, List<Group> groups) => switch (mode) {
+  Mode.direct => const <Group>[],
+  Mode.global => groups,
+  Mode.rule => groups.where((item) => item.hidden == false),
+};
+
 Group _withoutSelection(Group group) {
-  final all = group.all.any(_hasSelection)
-      ? [
-          for (final proxy in group.all)
-            _hasSelection(proxy) ? proxy.copyWith(now: '') : proxy,
-        ]
-      : group.all;
+  final source = group.all;
+  List<Proxy>? stripped;
+  for (var i = 0; i < source.length; i++) {
+    final proxy = source[i];
+    if (_hasSelection(proxy)) {
+      stripped ??= source.sublist(0, i);
+      stripped.add(proxy.copyWith(now: ''));
+    } else if (stripped != null) {
+      stripped.add(proxy);
+    }
+  }
+  final all = stripped == null
+      ? source
+      : EqualUnmodifiableListView<Proxy>(stripped);
+  if (group.now == '' && identical(all, source)) {
+    return group;
+  }
   return group.copyWith(now: '', all: all);
 }
 
 bool _hasSelection(Proxy proxy) => proxy.now?.isNotEmpty ?? false;
-
-@riverpod
-ProxyState proxyState(Ref ref) {
-  final suspend = ref.watch(suspendProvider);
-  final isStart = ref.watch(runTimeProvider.select((state) => state != null));
-  final systemProxySelector = ref.watch(
-    networkSettingProvider.select(
-      (state) => SystemProxySelectorState(
-        systemProxy: state.systemProxy,
-        bypassDomain: state.bypassDomain,
-        pacScript: state.pacMode ? state.pacScript : null,
-      ),
-    ),
-  );
-  final mixedPort = ref.watch(
-    patchClashConfigProvider.select((state) => state.mixedPort),
-  );
-  final moduleBypass = ref.watch(mitmModuleNetworkProvider).value?.bypassDomain;
-  return ProxyState(
-    isStart: suspend ? false : isStart,
-    systemProxy: systemProxySelector.systemProxy,
-    bassDomain:
-        moduleBypass?.applyTo(systemProxySelector.bypassDomain) ??
-        systemProxySelector.bypassDomain,
-    port: mixedPort,
-    pacScript: systemProxySelector.pacScript,
-  );
-}
 
 /// Watching the delay map instead would drop nodes one probe at a time, and
 /// reading it on any other rebuild would drop them whenever something
@@ -95,6 +102,8 @@ GroupsState _hideTimeoutProxies(Ref ref, GroupsState groups) {
   );
 }
 
+final _proxySearchCache = ProxySearchCache();
+
 /// Searches before hiding, so a group whose matches all timed out keeps them,
 /// and with them its delay test, instead of dropping out of the results.
 @riverpod
@@ -104,20 +113,7 @@ GroupsState filterGroupsState(Ref ref, String query) {
     return ref.watch(visibleGroupsStateProvider);
   }
   final currentGroups = ref.watch(currentGroupsStateProvider);
-  final matches = <Proxy, bool>{};
-  final groups = currentGroups.value
-      .map((group) {
-        return group.copyWith(
-          all: group.all
-              .where(
-                (proxy) =>
-                    matches[proxy] ??= searchQuery.matches(proxy.searchFields),
-              )
-              .toList(),
-        );
-      })
-      .where((group) => group.all.isNotEmpty)
-      .toList();
+  final groups = _proxySearchCache.filter(currentGroups.value, searchQuery);
   return _hideTimeoutProxies(ref, currentGroups.copyWith(value: groups));
 }
 
@@ -154,26 +150,32 @@ ProxiesTabState proxiesTabState(Ref ref) {
 }
 
 @riverpod
-bool isStart(Ref ref) {
-  return ref.watch(runTimeProvider.select((state) => state != null));
-}
+bool isStart(Ref ref) =>
+    ref.watch(runStateProvider.select((run) => run.running));
+
+/// [isStart], but as soon as a start or a stop is asked of the system.
+@riverpod
+bool isStartShown(Ref ref) =>
+    ref.watch(runStateProvider.select((run) => run.pendingRun)) ??
+    ref.watch(isStartProvider);
 
 @riverpod
-ProxiesTabControllerState proxiesTabControllerState(Ref ref) {
-  return ref.watch(
-    proxiesTabStateProvider.select(
-      (state) => ProxiesTabControllerState(
-        groupNames: state.groups.map((group) => group.name).toList(),
-        currentGroupName: state.currentGroupName,
-      ),
-    ),
-  );
-}
+bool isStarting(Ref ref) =>
+    ref.watch(isStartShownProvider) && !ref.watch(isStartProvider);
+
+@riverpod
+bool runPaused(Ref ref) =>
+    ref.watch(isStartProvider) && ref.watch(suspendProvider);
+
+/// Started and not paused.
+@riverpod
+bool runActive(Ref ref) =>
+    ref.watch(isStartProvider) && !ref.watch(suspendProvider);
 
 @riverpod
 bool currentGroupDelayTesting(Ref ref) {
   final currentGroupName = ref.watch(
-    proxiesTabControllerStateProvider.select((state) => state.currentGroupName),
+    currentProfileProvider.select((state) => state?.currentGroupName),
   );
   return ref.watch(
     delayTestingGroupsProvider.select(
@@ -192,15 +194,34 @@ String realTestUrl(Ref ref, [String? testUrl]) {
 
 @riverpod
 int? delay(Ref ref, {required String proxyName, String? testUrl}) {
-  final currentTestUrl = ref.watch(realTestUrlProvider(testUrl));
-  final proxyState = ref.watch(realSelectedProxyStateProvider(proxyName));
-  final effectiveTestUrl = proxyState.testUrl.takeFirstValid([currentTestUrl]);
-  final effectiveProxyName = proxyState.proxyName;
+  final fallback = ref.watch(realTestUrlProvider(testUrl));
+  final proxy = ref.watch(realSelectedProxyStateProvider(proxyName));
+  final url = proxy.testUrlOr(fallback);
   return ref.watch(
-    delayDataSourceProvider.select(
-      (state) => state[effectiveTestUrl]?[effectiveProxyName],
-    ),
+    delayDataSourceProvider.select((state) => state[url]?[proxy.proxyName]),
   );
+}
+
+/// The node [proxyName] leads to if it cannot be used, null for one that can.
+@riverpod
+Proxy? unavailableNode(Ref ref, String proxyName) {
+  final node = ref.watch(
+    realSelectedProxyStateProvider(
+      proxyName,
+    ).select((state) => state.proxyName),
+  );
+  return ref.watch(
+    listedProxiesProvider.select((listed) {
+      final proxy = listed[node];
+      return proxy?.unavailable == null ? null : proxy;
+    }),
+  );
+}
+
+String _delayTestOf(Ref ref, String proxyName, String? testUrl) {
+  final fallback = ref.watch(realTestUrlProvider(testUrl));
+  final proxy = ref.watch(realSelectedProxyStateProvider(proxyName));
+  return delayTestKey(proxy.testUrlOr(fallback), proxy.proxyName);
 }
 
 @riverpod
@@ -209,11 +230,33 @@ DelayTestPhase? delayTestPhase(
   required String proxyName,
   String? testUrl,
 }) {
-  final currentTestUrl = ref.watch(realTestUrlProvider(testUrl));
-  final proxyState = ref.watch(realSelectedProxyStateProvider(proxyName));
-  final effectiveTestUrl = proxyState.testUrl.takeFirstValid([currentTestUrl]);
-  final key = delayTestKey(effectiveTestUrl, proxyState.proxyName);
+  final key = _delayTestOf(ref, proxyName, testUrl);
   return ref.watch(pendingDelayTestsProvider.select((state) => state[key]));
+}
+
+@riverpod
+Map<String, String> groupPicks(Ref ref) {
+  final groups = ref.watch(groupsProvider);
+  final selectedMap = ref.watch(selectedMapProvider);
+  return {
+    for (final group in groups)
+      group.name: computeRealSelectedProxyState(
+        group.name,
+        groups: groups,
+        selectedMap: selectedMap,
+      ).proxyName,
+  };
+}
+
+/// The [groupPicks] that [delay] was measured with.
+@riverpod
+Map<String, String>? delayPicks(
+  Ref ref, {
+  required String proxyName,
+  String? testUrl,
+}) {
+  final key = _delayTestOf(ref, proxyName, testUrl);
+  return ref.watch(testedPicksProvider.select((state) => state[key]));
 }
 
 @riverpod

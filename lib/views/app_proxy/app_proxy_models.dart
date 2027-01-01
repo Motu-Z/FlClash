@@ -1,6 +1,6 @@
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:rust_api/rust_api.dart' show RunningProcessInfo;
+import 'package:bridge/bridge.dart' show RunningProcessInfo;
 
 const appProxyLogicalExitTarget = 'MATCH';
 

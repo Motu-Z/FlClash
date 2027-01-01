@@ -8,6 +8,10 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 
+/// Whether the details of [trackerInfo] have a tab of its HTTP requests.
+bool trackerShowsRequests(TrackerInfo trackerInfo, Mitm mitm) =>
+    trackerInfo.metadata.mitm && mitm.capturesHttp;
+
 String trackerDurationText(Duration duration) {
   final seconds = duration.inSeconds;
   if (seconds < 60) {
@@ -231,6 +235,9 @@ String trackerLifetimeText(TrackerInfo trackerInfo, DateTime now) {
   return '${elapsed ~/ 3600}:${twoDigits(elapsed ~/ 60 % 60)}:$seconds';
 }
 
+String trackerTotalText(TrackerInfo trackerInfo) =>
+    (trackerInfo.upload + trackerInfo.download).traffic.show;
+
 String trackerSpeedText(TrackerInfo trackerInfo) {
   final speed =
       (trackerInfo.uploadSpeed ?? 0) + (trackerInfo.downloadSpeed ?? 0);
@@ -238,12 +245,12 @@ String trackerSpeedText(TrackerInfo trackerInfo) {
 }
 
 /// How many failed dials to the same target each merged row stands for.
-class TrackerRepeats extends InheritedModel<String> {
-  final Map<String, int> counts;
+class TrackerRepeats extends InheritedModel<int> {
+  final Map<int, int> counts;
 
   const TrackerRepeats({super.key, required this.counts, required super.child});
 
-  static int of(BuildContext context, String id) =>
+  static int of(BuildContext context, int id) =>
       InheritedModel.inheritFrom<TrackerRepeats>(
         context,
         aspect: id,
@@ -257,9 +264,17 @@ class TrackerRepeats extends InheritedModel<String> {
   @override
   bool updateShouldNotifyDependent(
     TrackerRepeats oldWidget,
-    Set<String> dependencies,
+    Set<int> dependencies,
   ) => dependencies.any((id) => counts[id] != oldWidget.counts[id]);
 }
+
+/// Why a connection was not decrypted, or came to nothing once it was.
+String? trackerDecryptionTip(
+  AppLocalizations appLocalizations,
+  TrackerInfo trackerInfo,
+) => trackerInfo.end?.noRequest ?? false
+    ? appLocalizations.mitmNoRequestTip
+    : trackerInfo.metadata.decryption?.reason?.tip;
 
 List<Widget> trackerLabels(
   BuildContext context,
@@ -267,12 +282,20 @@ List<Widget> trackerLabels(
   bool failure = true,
 }) {
   final repeats = TrackerRepeats.of(context, trackerInfo.id);
+  final decryptionFailed =
+      trackerInfo.metadata.decryption?.outcome == DecryptionOutcome.failed;
   return [
     if (failure)
       if (trackerInfo.failure case final failure?)
         RecordLabel(label: failure.kind.label, tone: RecordTone.error),
     if (repeats > 1) RecordLabel(label: '×$repeats'),
-    if (rsFeature && trackerInfo.metadata.mitm)
-      const RecordLabel(label: 'MITM'),
+    if (trackerInfo.metadata.mitm) const RecordLabel(label: 'MITM'),
+    if (decryptionFailed)
+      RecordLabel(
+        label: DecryptionOutcome.failed.label,
+        tone: RecordTone.error,
+      ),
+    if (trackerInfo.end?.noRequest ?? false)
+      RecordLabel(label: context.appLocalizations.connectionNoRequest),
   ];
 }

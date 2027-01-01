@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart' show clock;
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -6,6 +7,7 @@ import 'package:fl_clash/views/profiles/profiles.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,9 +47,10 @@ Future<ProviderContainer> pumpProfiles(
   ValueListenable<bool>? isActive,
   bool picker = false,
   bool firstFrameOnly = false,
+  Size size = const Size(900, 800),
   List<Override> overrides = const [],
 }) async {
-  tester.view.physicalSize = const Size(900, 800);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -63,7 +66,7 @@ Future<ProviderContainer> pumpProfiles(
   );
   addTearDown(container.dispose);
   globalState.container = container;
-  container.read(viewSizeProvider.notifier).value = const Size(900, 800);
+  container.read(viewSizeProvider.notifier).value = size;
 
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -284,12 +287,163 @@ void main() {
     await tester.tap(find.text(currentAppLocalizations.delete));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Home is still used'), findsOneWidget);
-    expect(find.textContaining('used by Work'), findsOneWidget);
+    expect(find.text(currentAppLocalizations.providerInUse), findsOneWidget);
     await tester.tap(find.text(currentAppLocalizations.delete));
     await tester.pumpAndSettle();
 
     expect(action.deleted, [home.id]);
+  });
+
+  testWidgets('returning refreshes only the expiry chip on a profile card', (
+    tester,
+  ) async {
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    final expires = clock.now().add(const Duration(minutes: 5));
+    final profile = urlProfile('Home').copyWith(
+      subscriptionInfo: SubscriptionInfo(
+        total: 100,
+        expire: expires.millisecondsSinceEpoch ~/ 1000,
+      ),
+    );
+    await pumpProfiles(tester, profiles: [profile], isActive: active);
+    await tester.pumpAndSettle();
+    final chip = find.byType(ExpireChip);
+    final label = find.descendant(of: chip, matching: find.byType(Text));
+    final scheme = tester.element(chip).colorScheme;
+    expect(tester.widget<Text>(label).style!.color, scheme.primary);
+
+    var rebuilds = 0;
+    final previous = debugOnRebuildDirtyWidget;
+    debugOnRebuildDirtyWidget = (element, _) {
+      if (element.widget is CustomScrollView ||
+          element.widget is ProfileItem ||
+          element.widget is ChipTitle) {
+        rebuilds++;
+      }
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = previous);
+    active.value = false;
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 6));
+    expect(tester.widget<Text>(label).style!.color, scheme.primary);
+    active.value = true;
+    await tester.pumpAndSettle();
+    expect(rebuilds, 0);
+    expect(tester.widget<Text>(label).style!.color, scheme.error);
+  });
+
+  for (final width in [390.0, 1100.0]) {
+    for (final (name, index, picker) in [
+      ('first', 0, false),
+      ('middle', 100, false),
+      ('picker', 100, true),
+    ]) {
+      testWidgets('profiles cache opens after arrival ($name, $width)', (
+        tester,
+      ) async {
+        final profiles = List.generate(200, (i) => urlProfile('profile $i'));
+        await pumpProfiles(
+          tester,
+          profiles: profiles,
+          currentProfileId: profiles[index].id,
+          picker: picker,
+          firstFrameOnly: true,
+          size: Size(width, 800),
+        );
+        final grid = find.byKey(profilesStoreKey);
+        final viewport = tester.getRect(grid);
+        final cards = find.byType(ProfileItem, skipOffstage: false);
+        final initial = cards.evaluate().toSet();
+        final selected = find.text(profiles[picker ? 0 : index].label);
+        final position = tester.getRect(selected);
+        expect(viewport.contains(position.center), isTrue);
+        final hidden = initial.where((element) {
+          final card = find.byWidget(element.widget, skipOffstage: false);
+          return !viewport.overlaps(tester.getRect(card));
+        });
+        expect(hidden.length, 0);
+
+        var rebuilds = 0;
+        final previous = debugOnRebuildDirtyWidget;
+        debugOnRebuildDirtyWidget = (element, _) {
+          if (initial.contains(element)) rebuilds++;
+        };
+        addTearDown(() => debugOnRebuildDirtyWidget = previous);
+        await tester.pumpAndSettle();
+        expect(cards.evaluate().length, greaterThan(initial.length));
+        expect(rebuilds, 0);
+        expect(tester.getRect(selected), position);
+      });
+    }
+  }
+
+  testWidgets('profiles keep their scroll offset and count on resize', (
+    tester,
+  ) async {
+    final profiles = List.generate(200, (i) => urlProfile('profile $i'));
+    final container = await pumpProfiles(
+      tester,
+      profiles: profiles,
+      firstFrameOnly: true,
+      size: const Size(390, 800),
+    );
+    RefreshScrollView grid() =>
+        tester.widget<RefreshScrollView>(find.byKey(profilesStoreKey));
+    int columns() {
+      final cards = find.byType(ProfileItem);
+      final tops = [
+        for (var i = 0; i < cards.evaluate().length; i++)
+          tester.getTopLeft(cards.at(i)).dy,
+      ];
+      return tops.where((top) => top == tops.first).length;
+    }
+
+    final position = grid().controller.position;
+    final initialExtent = position.maxScrollExtent;
+    final initialColumns = columns();
+    position.jumpTo(400);
+    await tester.pumpAndSettle();
+    expect(position.maxScrollExtent, initialExtent);
+    expect(position.pixels, 400);
+
+    const wide = Size(1100, 800);
+    tester.view.physicalSize = wide;
+    container.read(viewSizeProvider.notifier).value = wide;
+    await tester.pumpAndSettle();
+    expect(columns(), greaterThan(initialColumns));
+    final resized = grid().controller.position;
+    expect(resized.maxScrollExtent, lessThan(initialExtent));
+    expect(resized.pixels, 400);
+    expect(grid().semanticChildCount, profiles.length);
+  });
+
+  testWidgets('a screen reader counts and places each profile, two to a row', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final profiles = List.generate(5, (i) => urlProfile('profile $i'));
+    await pumpProfiles(tester, profiles: profiles, size: const Size(700, 800));
+    await tester.pumpAndSettle();
+
+    double topOf(int i) => tester.getTopLeft(find.byType(ProfileItem).at(i)).dy;
+    expect(topOf(1), topOf(0));
+    expect(topOf(2), greaterThan(topOf(1)));
+    int? count;
+    final indexes = <int>[];
+    void visit(SemanticsNode node) {
+      count ??= node.getSemanticsData().scrollChildCount;
+      if (node.indexInParent case final index?) indexes.add(index);
+      node.visitChildren((child) {
+        visit(child);
+        return true;
+      });
+    }
+
+    visit(tester.getSemantics(find.byKey(profilesStoreKey)));
+    expect(count, profiles.length);
+    expect(indexes, [0, 1, 2, 3, 4]);
+    semantics.dispose();
   });
 
   group('the selected profile is revealed', () {
@@ -340,6 +494,64 @@ void main() {
       expect(find.text(profiles.first.label), findsOneWidget);
       expect(find.text(selected.label), findsNothing);
       expect(find.byType(AppBarActionButton), findsNothing);
+    });
+
+    testWidgets('on first activation if the page was built offstage', (
+      tester,
+    ) async {
+      final active = ValueNotifier(false);
+      addTearDown(active.dispose);
+      await pumpProfiles(
+        tester,
+        profiles: profiles,
+        currentProfileId: selected.id,
+        isActive: active,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(profiles.first.label), findsOneWidget);
+      expect(find.text(selected.label), findsNothing);
+
+      active.value = true;
+      await tester.pumpAndSettle();
+      expectRevealed(tester);
+    });
+
+    testWidgets('switching away and back leaves the cards built', (
+      tester,
+    ) async {
+      final active = ValueNotifier(true);
+      addTearDown(active.dispose);
+      final container = await pumpProfiles(
+        tester,
+        profiles: profiles,
+        currentProfileId: selected.id,
+        isActive: active,
+      );
+      await tester.pumpAndSettle();
+      expectRevealed(tester);
+
+      var builds = 0;
+      final previous = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget is ProfileItem) builds++;
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = previous);
+      active.value = false;
+      await tester.pumpAndSettle();
+      active.value = true;
+      await tester.pumpAndSettle();
+      expect(builds, 0);
+      expectRevealed(tester);
+
+      container
+          .read(profilesProvider.notifier)
+          .updateProfile(
+            selected.id,
+            (profile) => profile.copyWith(label: 'Updated profile'),
+          );
+      await tester.pumpAndSettle();
+      expect(builds, greaterThan(0));
+      expect(find.text('Updated profile'), findsOneWidget);
     });
 
     testWidgets('not when the kept page becomes active again', (tester) async {

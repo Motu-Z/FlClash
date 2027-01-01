@@ -1,14 +1,22 @@
 import 'dart:async';
-import 'dart:io';
 
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/host/state_rows.dart';
+import 'package:fl_clash/models/custom_profile_issues.dart';
+import 'package:fl_clash/models/custom_proxy_names.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/state.dart';
+import 'package:fl_clash/views/profiles/custom/custom_proxy_fields.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../helpers/app_paths.dart';
+import '../helpers/concord_config.dart';
+import '../helpers/custom_profile_fakes.dart';
+import '../helpers/host.dart';
 import '../helpers/test_profiles.dart';
 
 class _TestClashProviders extends ClashProviders {
@@ -79,10 +87,13 @@ Future<void> _loadSources(ProviderContainer container) async {
   await container.read(customProxiesProvider.future);
   await container.read(proxyDialersProvider(profileId).future);
   await container.read(clashProvidersProvider.future);
+  await container.read(profileRulesProvider(profileId).future);
+  await container.read(customOverrideNamesProvider(profileId).future);
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  useTemporaryAppPaths();
 
   const proxyGroup = ProxyGroup(
     id: 7,
@@ -98,10 +109,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
-        clashProvidersProvider.overrideWith(() => _TestClashProviders([])),
-        profileRulesProvider.overrideWith2((_) => _TestProfileRules()),
+        ...emptyCustomSources(),
         customProxiesProvider.overrideWith(_TestCustomProxies.new),
-        proxyDialersProvider.overrideWith2((_) => _TestProxyDialers()),
         proxyGroupsProvider.overrideWith2(
           (_) => _TestProxyGroups.pending(groups.future),
         ),
@@ -137,12 +146,10 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
-        clashProvidersProvider.overrideWith(() => _TestClashProviders([])),
-        profileRulesProvider.overrideWith2((_) => _TestProfileRules()),
+        ...emptyCustomSources(),
         customProxiesProvider.overrideWith(
           () => _TestCustomProxies.pending(proxies.future),
         ),
-        proxyDialersProvider.overrideWith2((_) => _TestProxyDialers()),
         proxyGroupsProvider.overrideWith2(
           (_) => _TestProxyGroups([proxyGroup.copyWith(use: null)]),
         ),
@@ -175,8 +182,7 @@ void main() {
             Profile.custom(label: 'Mine'),
           ]),
         ),
-        clashProvidersProvider.overrideWith(() => _TestClashProviders([])),
-        profileRulesProvider.overrideWith2((_) => _TestProfileRules()),
+        ...emptyCustomSources(),
         customProxiesProvider.overrideWith(
           () => _TestCustomProxies([
             const CustomProxy(
@@ -185,7 +191,6 @@ void main() {
             ),
           ]),
         ),
-        proxyDialersProvider.overrideWith2((_) => _TestProxyDialers()),
         proxyGroupsProvider.overrideWith2(
           (_) => _TestProxyGroups([
             proxyGroup.copyWith(proxies: ['Home'], use: ['Subscription']),
@@ -195,9 +200,7 @@ void main() {
     );
     addTearDown(container.dispose);
     container.listen(customProfileDataProvider(profileId), (_, _) {});
-    await container.read(proxyGroupsProvider(profileId).future);
-    await container.read(clashProvidersProvider.future);
-    await container.read(customProxiesProvider.future);
+    await _loadSources(container);
 
     expect(_invalidGroupIds(container), isEmpty);
     expect(
@@ -232,10 +235,7 @@ void main() {
         const CustomIssue.missingProviders(['Mine']),
       ],
     );
-    expect(
-      container.read(appProviderNamesProvider(ProviderKind.rule)),
-      isEmpty,
-    );
+    expect(container.read(appProviderNamesProvider(.rule)), isEmpty);
   });
 
   test('the app proxies report the names they share', () async {
@@ -272,10 +272,8 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(TestProfiles.new),
-          clashProvidersProvider.overrideWith(() => _TestClashProviders([])),
-          profileRulesProvider.overrideWith2((_) => _TestProfileRules()),
+          ...emptyCustomSources(),
           customProxiesProvider.overrideWith(_TestCustomProxies.new),
-          proxyDialersProvider.overrideWith2((_) => _TestProxyDialers()),
           proxyGroupsProvider.overrideWith2(
             (_) => _TestProxyGroups([proxyGroup]),
           ),
@@ -297,65 +295,59 @@ void main() {
   );
 
   test('DNS servers and the NTP dialer name a proxy the profile has, while '
-      'their sections are on', () async {
+      'their sections are on, and a policy names its rule set', () async {
+    await useTestHost();
     const overrides = ProfileOverrides(
       dns: Dns(
-        nameserver: ['1.1.1.1#Group', '8.8.8.8#Gone'],
-        nameserverPolicy: {'+.lan': '1.1.1.1#DIRECT, 9.9.9.9#Away'},
+        enable: true,
+        nameserver: ['1.1.1.1#Group', '8.8.4.4#RULES', '8.8.8.8#Gone'],
+        nameserverPolicy: ServerPolicy({'rule-set:lan': '::1#DIRECT;::1#Away'}),
       ),
       dnsOverrideKeys: {
+        DnsOverrideKey.enable,
         DnsOverrideKey.nameserver,
         DnsOverrideKey.nameserverPolicy,
       },
       ntp: Ntp(enable: true, dialerProxy: 'Gone'),
       ntpOverrideKeys: {NtpOverrideKey.enable, NtpOverrideKey.dialerProxy},
     );
-    ProviderContainer containerFor(ProfileOverrides overrides) {
-      final container = ProviderContainer(
-        overrides: [
-          profilesProvider.overrideWith(
-            () => TestProfiles([
-              Profile(
-                id: profileId,
-                type: ProfileType.custom,
-                autoUpdateDuration: Duration.zero,
-                overrides: overrides,
-              ),
-            ]),
-          ),
-          clashProvidersProvider.overrideWith(() => _TestClashProviders([])),
-          profileRulesProvider.overrideWith2((_) => _TestProfileRules()),
-          customProxiesProvider.overrideWith(_TestCustomProxies.new),
-          proxyDialersProvider.overrideWith2((_) => _TestProxyDialers()),
-          proxyGroupsProvider.overrideWith2(
-            (_) => _TestProxyGroups([proxyGroup]),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.listen(customProfileIssuesProvider(profileId), (_, _) {});
-      return container;
-    }
-
-    var container = containerFor(overrides);
+    const profile = Profile(
+      id: profileId,
+      type: ProfileType.custom,
+      autoUpdateDuration: Duration.zero,
+      overrides: overrides,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        profilesProvider.overrideWith(() => TestProfiles([profile])),
+        clashProvidersProvider.overrideWith(() => _TestClashProviders([])),
+        profileRulesProvider.overrideWith2((_) => _TestProfileRules()),
+        customProxiesProvider.overrideWith(_TestCustomProxies.new),
+        proxyDialersProvider.overrideWith2((_) => _TestProxyDialers()),
+        proxyGroupsProvider.overrideWith2(
+          (_) => _TestProxyGroups([proxyGroup]),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(customProfileIssuesProvider(profileId), (_, _) {});
     await _loadSources(container);
+
+    final named = container.read(customReferencedProvidersProvider(profileId));
+    expect(named.rule, ['lan']);
     var issues = container.read(customProfileIssuesProvider(profileId));
     expect(issues.dns, [
       const CustomIssue.missingProxies(['Gone', 'Away']),
     ]);
     expect(issues.ntp, [const CustomIssue.missingDialer('Gone')]);
 
-    container = containerFor(
-      overrides.copyWith(
-        dns: overrides.dns.copyWith(enable: false),
-        dnsOverrideKeys: {...overrides.dnsOverrideKeys, DnsOverrideKey.enable},
-        ntp: overrides.ntp.copyWith(enable: false),
-      ),
-    );
-    await _loadSources(container);
+    final off = overrides.copyWith.dns(enable: false);
+    await container
+        .read(profilesProvider.notifier)
+        .put(profile.copyWith(overrides: off.copyWith.ntp(enable: false)));
+    await container.read(customOverrideNamesProvider(profileId).future);
     issues = container.read(customProfileIssuesProvider(profileId));
-    expect(issues.dns, isEmpty);
-    expect(issues.ntp, isEmpty);
+    expect([...issues.dns, ...issues.ntp], isEmpty);
   });
 
   test('a large profile is checked off the UI isolate and keeps the last '
@@ -372,6 +364,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
+        noOverrideNames,
         clashProvidersProvider.overrideWith(() => _TestClashProviders([])),
         profileRulesProvider.overrideWith2((_) => _TestProfileRules(rules)),
         customProxiesProvider.overrideWith(_TestCustomProxies.new),
@@ -389,7 +382,6 @@ void main() {
       }
     });
     await _loadSources(container);
-    await container.read(profileRulesProvider(profileId).future);
 
     expect(
       container.read(customProfileIssuesProvider(profileId)),
@@ -425,6 +417,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           profilesProvider.overrideWith(TestProfiles.new),
+          noOverrideNames,
           clashProvidersProvider.overrideWith(() => _TestClashProviders([])),
           profileRulesProvider.overrideWith2((_) => _TestProfileRules()),
           proxyGroupsProvider.overrideWith2((_) => _TestProxyGroups(groups)),
@@ -470,6 +463,13 @@ void main() {
   });
 
   group('dialers', () {
+    Set<String> dialerLoop(
+      String target,
+      List<ProxyGroup> groups, {
+      required String proxy,
+      Map<String, String> dialers = const {},
+    }) => dialerLoopsOf(groups, proxy: proxy, dialers: dialers)(target);
+
     const landing = ProxyGroup(
       id: 3,
       name: 'Landing',
@@ -586,26 +586,22 @@ void main() {
     });
 
     test('a dialer must exist and must not lead back', () {
-      expect(proxyDialerIssues(home, 'Relay', profileData), isEmpty);
+      List<CustomIssue> issues(
+        String target, [
+        List<ProxyGroup> groups = const [landing, relay],
+      ]) => proxyDialerIssues(
+        home,
+        profileData.copyWith(proxyGroups: groups, dialers: {'Home': target}),
+      );
+      expect(issues('Relay'), isEmpty);
       expect(
-        proxyDialerIssues(
-          home,
-          'Work',
-          profileData.copyWith(
-            proxyGroups: [
-              landing.copyWith(proxies: ['Home', 'Work']),
-            ],
-          ),
-        ),
+        issues('Work', [
+          landing.copyWith(proxies: ['Home', 'Work']),
+        ]),
         isEmpty,
       );
-      expect(proxyDialerIssues(home, 'Work', profileData), [
-        const CustomIssue.missingDialer('Work'),
-      ]);
-      expect(proxyDialerIssues(home, 'Gone', profileData), [
-        const CustomIssue.missingDialer('Gone'),
-      ]);
-      expect(proxyDialerIssues(home, 'Landing', profileData), [
+      expect(issues('Gone'), [const CustomIssue.missingDialer('Gone')]);
+      expect(issues('Landing'), [
         const CustomIssue.dialerLoop('Home', 'Landing'),
       ]);
     });
@@ -643,72 +639,12 @@ void main() {
       expect(proxyGroupIssues(plain, data), isNot(contains(issue)));
     });
 
-    test('the payload declares the named proxies with the profile dialers only '
-        'and drops a looping one', () {
-      const work = CustomProxy(
-        id: 10,
-        definition: {'name': 'Work', 'type': 'ss', 'dialer-proxy': 'Node'},
-      );
-      const unnamed = CustomProxy(
-        id: 12,
-        definition: {'name': 'Unnamed', 'type': 'ss'},
-      );
-      final payload = appProxiesPayload(
-        [home, work, unnamed],
-        dialers: {9: 'Landing'},
-        groups: [
-          landing.copyWith(proxies: ['Home', 'Work']),
-          relay,
-        ],
-      );
-      expect(payload, [
-        home.definition,
-        {'name': 'Work', 'type': 'ss'},
-      ]);
-      expect(
-        appProxiesPayload(
-          [home, work],
-          dialers: {9: 'Work', 10: 'Home'},
-          groups: [
-            landing.copyWith(proxies: ['Home', 'Work']),
-          ],
-        ),
-        [
-          home.definition,
-          {'name': 'Work', 'type': 'ss'},
-        ],
-      );
-      expect(
-        appProxiesPayload(
-          [home],
-          dialers: {9: 'Relay'},
-          groups: const [landing, relay],
-        ),
-        [
-          {'name': 'Home', 'type': 'ss', 'dialer-proxy': 'Relay'},
-        ],
-      );
-    });
-
-    test('include-all-proxies declares no app proxy of its own and drops a '
-        'dialer it loops back through', () {
-      const unnamed = CustomProxy(
-        id: 12,
-        definition: {'name': 'Unnamed', 'type': 'ss'},
-      );
+    test('include-all-proxies names no app proxy of its own', () {
       const all = ProxyGroup(
         id: 6,
         name: 'All',
         type: GroupType.Selector,
         includeAllProxies: true,
-      );
-      expect(
-        appProxiesPayload(
-          [home, unnamed],
-          dialers: {9: 'All', 12: 'Relay'},
-          groups: const [all, landing],
-        ),
-        [home.definition],
       );
       expect(
         const CustomProfileData(
@@ -752,17 +688,7 @@ void main() {
       expect(
         proxyGroupIssues(
           providers,
-          subscribed.copyWith(
-            proxyGroups: [
-              ...subscribed.proxyGroups,
-              const ProxyGroup(
-                id: 4,
-                name: 'D',
-                type: GroupType.Selector,
-                use: ['Sub'],
-              ),
-            ],
-          ),
+          profileData.copyWith(addedProxyProviders: const {'Sub'}),
         ),
         isEmpty,
       );
@@ -932,242 +858,218 @@ void main() {
     });
   });
 
-  test('customProxyTypes lists every type the core parses', () {
-    final source = File('core/Clash.Meta/adapter/parser.go').readAsStringSync();
-    expect(customProxyTypes, [
-      for (final match in RegExp(
-        r'^\tcase "([^"]+)":',
-        multiLine: true,
-      ).allMatches(source))
-        match.group(1)!,
-    ]);
+  test('customProxyTypes names only types the core knows', () {
+    expect(concordProxyTypes(), containsAll(customProxyTypes));
   });
 
-  group('proxy fields follow the option structs of the core', () {
-    const root = 'core/Clash.Meta/adapter';
-    final structs = {
-      for (final file in Directory(
-        '$root/outbound',
-      ).listSync().whereType<File>())
-        if (!file.path.endsWith('_test.go'))
-          for (final match in RegExp(
-            r'^type (\w+) struct \{\n([\s\S]*?)\n\}',
-            multiLine: true,
-          ).allMatches(file.readAsStringSync()))
-            match.group(1)!: match.group(2)!,
+  test('a stored node of a kind the form does not offer still reads', () {
+    const definition = {
+      'name': 'Old',
+      'type': 'sudoku',
+      'server': 'a.test',
+      'port': 1,
+      'key': 'k',
     };
-    final keyPattern = RegExp(r'proxy:"([^",]+)(,omitempty)?"');
-    final typePattern = RegExp(
-      r'^\t\w+\s+(\S+)\s+`proxy:"([^",]+)',
-      multiLine: true,
+    final proxy = customProxyOf({
+      'id': 1,
+      'definition': definition,
+      'empty_options': ['key', 'tfo'],
+    });
+    expect(proxy.definition, definition);
+    expect(proxy.emptyOptions, {ProxyField.tfo});
+    expect(proxy.fields, isEmpty);
+    expect(proxy.withValue('name', 'New').definition['key'], 'k');
+  });
+
+  test('a plugin offers only the plugin-opts keys it reads', () {
+    List<ProxyField> optionsOf(String plugin) => CustomProxy(
+      id: 0,
+      definition: {'type': 'ss', 'plugin': plugin},
+    ).options;
+    expect(optionsOf('shadow-tls'), contains(ProxyField.pluginHost));
+    expect(optionsOf('shadow-tls'), isNot(contains(ProxyField.pluginMode)));
+    expect(
+      optionsOf('shadow-tls'),
+      containsAll([ProxyField.pluginPassword, ProxyField.pluginVersion]),
     );
-    final embeddedPattern = RegExp(r'^\t(\w+Option)$', multiLine: true);
-    final bodies = {
-      for (final match in RegExp(
-        r'^\tcase "([^"]+)":\n\t\t\w+ := &outbound\.(\w+)\{',
-        multiLine: true,
-      ).allMatches(File('$root/parser.go').readAsStringSync()))
-        match.group(1)!: [
-          structs[match.group(2)]!,
-          for (final embedded in embeddedPattern.allMatches(
-            structs[match.group(2)]!,
-          ))
-            if (embedded.group(1) != 'BasicOption') structs[embedded.group(1)]!,
-          structs['BasicOption']!,
-        ].join('\n'),
-    };
-    Set<String> keysIn(String body, {bool required = false}) => {
-      for (final match in keyPattern.allMatches(body))
-        if (match.group(1) != '-' && (!required || match.group(2) == null))
-          match.group(1)!,
-    };
-    Set<String> keysOf(String type, {bool required = false}) =>
-        keysIn(bodies[type]!, required: required);
-
-    test('every type the core parses has its struct', () {
-      expect(bodies.keys, customProxyTypes);
-    });
-
-    test('a plugin offers only the plugin-opts keys it reads', () {
-      List<ProxyField> optionsOf(String plugin) => CustomProxy(
+    expect(
+      optionsOf('jls'),
+      containsAll([ProxyField.pluginUsername, ProxyField.pluginPassword]),
+    );
+    expect(
+      ['obfs', 'v2ray-plugin', 'gost-plugin', 'shadow-tls', 'jls'],
+      const CustomProxy(
         id: 0,
-        definition: {'type': 'ss', 'plugin': plugin},
-      ).options;
-      expect(optionsOf('kcptun'), contains(ProxyField.pluginMode));
-      expect(optionsOf('kcptun'), isNot(contains(ProxyField.pluginHost)));
-      expect(optionsOf('shadow-tls'), contains(ProxyField.pluginHost));
-      expect(optionsOf('shadow-tls'), isNot(contains(ProxyField.pluginMode)));
+        definition: {'type': 'ss'},
+      ).choicesOf(ProxyField.plugin),
+    );
+  });
+
+  test('a node keeps the keys the form has no row for', () {
+    const node = CustomProxy(
+      id: 0,
+      definition: {
+        'type': 'wireguard',
+        'allowed-ips': ['0.0.0.0/0'],
+        'reduce-rtt': true,
+      },
+    );
+
+    final definition = node.withType('tuic').withType('wireguard').definition;
+    expect(definition['allowed-ips'], ['0.0.0.0/0']);
+    expect(definition['reduce-rtt'], isTrue);
+  });
+
+  test('choosing a plugin fills a mode that plugin takes', () {
+    CustomProxy pick(CustomProxy proxy, String plugin) =>
+        proxy.withField(ProxyField.plugin, plugin);
+    Object? modeOf(CustomProxy proxy) => proxy.valueOf(ProxyField.pluginMode);
+
+    expect(ProxyField.pluginMode.kind, ProxyFieldKind.choice);
+    final obfs = pick(
+      const CustomProxy(id: 0, definition: {'type': 'ss'}),
+      'obfs',
+    );
+    expect(modeOf(obfs), 'http');
+    final overTls = obfs.withField(ProxyField.pluginMode, 'tls');
+    expect(modeOf(pick(overTls, 'obfs')), 'tls');
+    expect(modeOf(pick(overTls, 'v2ray-plugin')), 'websocket');
+    expect(modeOf(pick(overTls, 'gost-plugin')), 'websocket');
+    expect(modeOf(pick(overTls, 'shadow-tls')), isNull);
+  });
+
+  test('naive offers no key the core refuses or ignores on it', () {
+    const overH2 = CustomProxy(id: 0, definition: {'type': 'naive'});
+    final overQuic = overH2.withField(ProxyField.quic, true);
+
+    expect(
+      {
+        for (final field in overQuic.options) field.path.first,
+      }.intersection(const {
+        'alpn',
+        'certificate',
+        'client-fingerprint',
+        'private-key',
+        'reality-opts',
+      }),
+      isEmpty,
+    );
+    const quicOnly = [
+      ProxyField.quicCongestionControl,
+      ProxyField.quicSessionReceiveWindow,
+    ];
+    for (final field in quicOnly) {
+      expect(overH2.options, isNot(contains(field)));
+      expect(overQuic.options, contains(field));
+    }
+  });
+
+  test('gost-plugin offers ECH only over TLS', () {
+    List<ProxyField> offered(String plugin, {required bool tls}) => CustomProxy(
+      id: 0,
+      definition: {
+        'type': 'ss',
+        'plugin': plugin,
+        'plugin-opts': {'tls': tls},
+      },
+    ).options;
+
+    expect(
+      offered('gost-plugin', tls: false),
+      isNot(contains(ProxyField.pluginEch)),
+    );
+    expect(offered('gost-plugin', tls: true), contains(ProxyField.pluginEch));
+    expect(offered('v2ray-plugin', tls: false), contains(ProxyField.pluginEch));
+  });
+
+  test('a key two types name differently follows the type that wrote it', () {
+    CustomProxy of(Map<String, dynamic> definition) =>
+        CustomProxy(id: 0, definition: definition);
+
+    final signIn = of({'type': 'ssh', 'private-key': 'pem'});
+    expect(signIn.options, contains(ProxyField.sshPrivateKey));
+    expect(signIn.withType('trojan').definition, {'type': 'trojan'});
+    final clientAuth = of({'type': 'trojan', 'private-key': 'pem'});
+    expect(clientAuth.withType('vless').definition['private-key'], 'pem');
+    expect(clientAuth.withType('wireguard').definition, {'type': 'wireguard'});
+    expect(
+      of({
+        'type': 'vless',
+        'reserved': [162, 162, 5],
+      }).withType('wireguard').definition['reserved'],
+      [162, 162, 5],
+    );
+    expect(
+      of({'type': 'vless', 'network': 'ws'}).withType('vmess').definition,
+      {'type': 'vmess', 'network': 'ws', 'cipher': 'auto', 'alterId': 0},
+    );
+    expect(
+      of({'type': 'wireguard', 'ip': '10.0.0.2'}).withType('masque').definition,
+      {'type': 'masque', 'ip': '10.0.0.2'},
+    );
+    expect(
+      of({'type': 'tuic', 'ip': '192.0.2.1'}).withType('wireguard').definition,
+      {'type': 'wireguard'},
+    );
+    expect(
+      of({'type': 'hysteria', 'auth': 'YWJj'}).withType('openvpn').definition,
+      {'type': 'openvpn'},
+    );
+    expect(
+      of({'type': 'vless', 'ip': '10.0.0.2'}).withType('wireguard').definition,
+      {'type': 'wireguard', 'ip': '10.0.0.2'},
+    );
+    expect(of({'type': 'ss', 'network': 'tcp'}).withType('vmess').definition, {
+      'type': 'vmess',
+      'network': 'tcp',
+      'cipher': 'auto',
+      'alterId': 0,
+    });
+    expect(
+      of({'type': 'trojan', 'auth': 'YWJj'}).withType('hysteria').definition,
+      {'type': 'hysteria', 'auth': 'YWJj'},
+    );
+  });
+
+  test('every form field has a label', () {
+    for (final field in ProxyField.values) {
+      expect(field.label(currentAppLocalizations), isNotEmpty);
+    }
+  });
+
+  test('the form always shows every key a type requires', () {
+    const notInProtocolFields = {
+      'easytier': {'network-name', 'peers'},
+    };
+    for (final type in customProxyTypes) {
+      final proxy = CustomProxy(id: 0, definition: {'type': type});
       expect(
-        optionsOf('shadow-tls'),
-        containsAll([ProxyField.pluginPassword, ProxyField.pluginVersion]),
+        {for (final field in proxy.fields) field.path.single},
+        containsAll(
+          proxy.requiredKeys.difference({
+            'server',
+            'port',
+            ...?notInProtocolFields[type],
+          }),
+        ),
+        reason: type,
       );
-      expect(
-        optionsOf('restls'),
-        containsAll([ProxyField.pluginPassword, ProxyField.pluginVersionHint]),
-      );
-      expect(
-        optionsOf('jls'),
-        containsAll([ProxyField.pluginUsername, ProxyField.pluginPassword]),
-      );
+    }
+  });
 
-      const pluginStructs = {
-        'obfs': 'simpleObfsOption',
-        'v2ray-plugin': 'v2rayObfsOption',
-        'gost-plugin': 'gostObfsOption',
-        'shadow-tls': 'shadowTLSOption',
-        'restls': 'restlsOption',
-        'jls': 'jlsOption',
-        'kcptun': 'kcpTunOption',
-      };
-      expect(
-        pluginStructs.keys,
-        const CustomProxy(
-          id: 0,
-          definition: {'type': 'ss'},
-        ).choicesOf(ProxyField.plugin),
-      );
-      for (final MapEntry(key: plugin, value: struct)
-          in pluginStructs.entries) {
-        final read = {
-          for (final match in RegExp(
-            r'obfs:"([^",]+)',
-          ).allMatches(structs[struct]!))
-            match.group(1)!,
-        };
-        for (final field in optionsOf(plugin)) {
-          if (field.path.first == 'plugin-opts') {
-            expect(read, contains(field.path.last), reason: '$plugin $field');
-          }
-        }
-      }
-    });
+  test('an easytier proxy marks peers required only without listeners', () {
+    Set<String> requiredWith(Map<String, dynamic> keys) => CustomProxy(
+      id: 0,
+      definition: {'type': 'easytier', ...keys},
+    ).requiredKeys;
 
-    test('the form asks for the credentials each struct reads', () {
-      const credentials = {'username', 'password', 'uuid'};
-      for (final type in customProxyTypes) {
-        expect(
-          {
-            for (final field in CustomProxy(
-              id: 0,
-              definition: {'type': type},
-            ).credentials)
-              field.path.single,
-          },
-          keysOf(type).intersection(credentials),
-          reason: type,
-        );
-      }
-    });
-
-    test('the required keys are the ones each struct requires', () {
-      for (final type in customProxyTypes) {
-        expect(
-          CustomProxy(id: 0, definition: {'type': type}).requiredKeys,
-          keysOf(type, required: true).difference({'name'}),
-          reason: type,
-        );
-      }
-    });
-
-    test('the form always shows every key a struct requires', () {
-      // A PEM block does not fit a form row, and the form has no row for a
-      // zerotier network yet.
-      const notInForm = {
-        'openvpn': {'ca'},
-        'zerotier': {'network'},
-      };
-      for (final type in customProxyTypes) {
-        final proxy = CustomProxy(id: 0, definition: {'type': type});
-        expect(
-          {for (final field in proxy.fields) field.path.single},
-          containsAll(
-            proxy.requiredKeys.difference({
-              'server',
-              'port',
-              ...?notInForm[type],
-            }),
-          ),
-          reason: type,
-        );
-      }
-    });
-
-    test('every field and option is a key its struct reads', () {
-      for (final type in customProxyTypes) {
-        final definitions = [
-          {'type': type, 'plugin': 'obfs', 'obfs': 'salamander'},
-          for (final network in CustomProxy(
-            id: 0,
-            definition: {'type': type},
-          ).choicesOf(ProxyField.network))
-            {'type': type, 'network': network},
-        ];
-        for (final definition in definitions) {
-          final proxy = CustomProxy(id: 0, definition: definition);
-          for (final field in [...proxy.fields, ...proxy.options]) {
-            var body = bodies[type]!;
-            for (final key in field.path) {
-              expect(keysIn(body), contains(key), reason: '$type $field');
-              final nested =
-                  structs[[
-                    for (final match in typePattern.allMatches(body))
-                      if (match.group(2) == key) match.group(1)!,
-                  ].first];
-              if (nested == null) {
-                break;
-              }
-              body = nested;
-            }
-            if (field.kind == ProxyFieldKind.choice) {
-              expect(
-                proxy.choicesOf(field),
-                isNotEmpty,
-                reason: '$type $field',
-              );
-            }
-          }
-        }
-      }
-    });
-
-    test('every choice the form offers is a value the core names', () {
-      final sources = [
-        for (final directory in [
-          'adapter',
-          'component',
-          'constant',
-          'transport',
-        ])
-          for (final file in Directory(
-            'core/Clash.Meta/$directory',
-          ).listSync(recursive: true).whereType<File>())
-            if (file.path.endsWith('.go') && !file.path.endsWith('_test.go'))
-              file.readAsStringSync().toLowerCase(),
-      ].join('\n');
-      // These fields take their values from modules outside the submodule.
-      const elsewhere = {
-        'ss': {ProxyField.cipher},
-        'vmess': {ProxyField.cipher},
-        'hysteria2': {ProxyField.obfs},
-      };
-      const elsewhereForEveryType = {ProxyField.pluginVersionHint};
-      for (final type in customProxyTypes) {
-        final proxy = CustomProxy(id: 0, definition: {'type': type});
-        for (final field in ProxyField.values) {
-          if (elsewhereForEveryType.contains(field) ||
-              (elsewhere[type]?.contains(field) ?? false)) {
-            continue;
-          }
-          for (final choice in proxy.choicesOf(field)) {
-            expect(
-              sources,
-              contains('"${choice.toLowerCase()}"'),
-              reason: '$type $field $choice',
-            );
-          }
-        }
-      }
-    });
+    expect(requiredWith({}), {'network-name', 'peers'});
+    expect(
+      requiredWith({
+        'listeners': ['tcp://0.0.0.0:11010'],
+      }),
+      {'network-name'},
+    );
   });
 
   test('a nested field adds and drops the maps that hold it, in any case the '
@@ -1543,17 +1445,14 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    for (final kind in ProviderKind.values) {
-      container.listen(appProviderNamesProvider(kind), (_, _) {});
-    }
+    container.listen(appProviderNamesProvider(.proxy), (_, _) {});
+    container.listen(appProviderNamesProvider(.rule), (_, _) {});
     await container.read(clashProvidersProvider.future);
 
-    expect(container.read(appProviderNamesProvider(ProviderKind.proxy)), {
+    expect(container.read(appProviderNamesProvider(.proxy)), {
       'Home',
       'Shared',
     });
-    expect(container.read(appProviderNamesProvider(ProviderKind.rule)), {
-      'Home',
-    });
+    expect(container.read(appProviderNamesProvider(.rule)), {'Home'});
   });
 }

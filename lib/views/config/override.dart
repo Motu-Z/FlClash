@@ -253,17 +253,6 @@ class NumberOverrideField<M> extends ValueOverrideField<M, int> {
   final int max;
   final int maxLength;
 
-  String? _validate(String? value, ConfigLabel title) {
-    final label = title(currentAppLocalizations);
-    final number = int.tryParse(value?.trim() ?? '');
-    if (number == null) {
-      return currentAppLocalizations.numberTip(label);
-    }
-    return number < min || number > max
-        ? currentAppLocalizations.numberRangeTip(label, '$min', '$max')
-        : null;
-  }
-
   @override
   Widget build(
     OverrideModel<M> model, {
@@ -280,7 +269,8 @@ class NumberOverrideField<M> extends ValueOverrideField<M, int> {
       maxLength: maxLength,
       keyboardType: TextInputType.number,
       normalize: (value) => value.trim(),
-      validator: (value, _) => _validate(value, title),
+      validator: (value, l) =>
+          numberError(l, value, label: title(l), min: min, max: max),
     );
   }
 }
@@ -310,6 +300,7 @@ class TextOverrideField<M> extends ValueOverrideField<M, String> {
       selector: model.selectModel(select),
       onChanged: model.modelWriter(update),
       maxLength: maxLength,
+      keyboardType: TextInputType.url,
       normalize: (value) => value.trim(),
       validator: validator,
       allowEmpty: allowEmpty,
@@ -361,8 +352,11 @@ abstract class OverrideSpec<K extends OverrideKey, M> {
 
   NullStatusIllustration get illustration;
 
-  /// What a newly added key starts from.
+  /// What a key goes back to once it is taken off.
   M get defaults;
+
+  /// What a newly added key starts from.
+  M get start => defaults;
 
   String sectionOf(K key, AppLocalizations l) => l.options;
 
@@ -389,6 +383,29 @@ abstract class OverrideSpec<K extends OverrideKey, M> {
     final lines = [for (final key in keys) ?description(key)?.call(l)];
     return lines.isEmpty ? null : lines.join('\n');
   }
+
+  Widget _section({
+    required String title,
+    required List<K> keys,
+    required List<Widget> items,
+    List<String> footer = const [],
+  }) => Column(
+    children: [
+      generateAnimatedSection(title: title, items: items),
+      if (items.isNotEmpty)
+        Consumer(
+          builder: (context, ref, _) {
+            final l = context.appLocalizations;
+            final text = [
+              ...footer,
+              ?footerOf(keys, l),
+              ...notesOf(ref, keys, l),
+            ].join('\n').value;
+            return text == null ? const SizedBox() : ListFooter(text: text);
+          },
+        ),
+    ],
+  );
 
   List<(String, List<K>)> sectionsOf(AppLocalizations l, Iterable<K> keys) {
     final sections = <String, List<K>>{};
@@ -445,13 +462,67 @@ void showOverrideAddSheet<K extends OverrideKey, M>(
         spec.target.update(
           ref,
           (state) => (
-            model: spec.fieldOf(key).reset(state.model, spec.defaults),
+            model: spec.fieldOf(key).reset(state.model, spec.start),
             keys: {...state.keys, key},
           ),
         );
       },
     ),
   );
+}
+
+Future<void> showOverrideQuickEdit<K extends OverrideKey, M>(
+  BuildContext context,
+  WidgetRef ref,
+  OverrideQuickEdit<K, M> spec,
+) {
+  final state = spec.target.read(ref);
+  final raw = spec.overrideYaml(state.model, state.keys);
+  final page = EditorPage(
+    title: spec.title(context.appLocalizations),
+    content: raw,
+    schema: spec.schema,
+    readOnly: false,
+    onPop: (_, _, content) async =>
+        _handleQuickEditPop(ref, spec, await content.readText(), raw),
+  );
+  return BaseNavigator.pushOverSheet(context, page);
+}
+
+Future<bool> _handleQuickEditPop<K extends OverrideKey, M>(
+  WidgetRef ref,
+  OverrideQuickEdit<K, M> spec,
+  String content,
+  String raw,
+) async {
+  if (content == raw) {
+    return true;
+  }
+  try {
+    spec.target.update(ref, (state) {
+      final listed = spec.applyOverrideYaml(state.model, raw).keys;
+      final next = readRelaxed(
+        content,
+        spec.schema,
+        (content) => spec.applyOverrideYaml(state.model, content),
+      );
+      return spec.withoutKeys((
+        model: next.model,
+        keys: {...next.keys, ...state.keys.difference(listed)},
+      ), listed.difference(next.keys));
+    });
+    return true;
+  } catch (error) {
+    final res = await dialogs.showMessage(
+      message: TextSpan(
+        text:
+            '${compactError(error)}\n\n'
+            '${currentAppLocalizations.discardChanges}',
+      ),
+      destructive: true,
+    );
+    return res == true;
+  }
 }
 
 class OverrideView<K extends OverrideKey, M> extends ConsumerWidget {
@@ -461,64 +532,6 @@ class OverrideView<K extends OverrideKey, M> extends ConsumerWidget {
 
   void _handleAdd(BuildContext context, WidgetRef ref) =>
       showOverrideAddSheet(context, ref, spec);
-
-  Future<void> _handleQuickEdit(
-    BuildContext context,
-    WidgetRef ref,
-    OverrideQuickEdit<K, M> quickEdit,
-  ) {
-    final state = spec.target.read(ref);
-    final raw = quickEdit.overrideYaml(state.model, state.keys);
-    final page = EditorPage(
-      title: spec.title(context.appLocalizations),
-      content: raw,
-      schema: quickEdit.schema,
-      readOnly: false,
-      onPop: (_, _, content) async =>
-          _handleQuickEditPop(ref, quickEdit, await content.readText(), raw),
-    );
-    return sheetNavigatorOf(context).push(
-      context.isMobileView
-          ? CardPageRoute(builder: (_) => page)
-          : FadePageRoute(builder: (_) => page),
-    );
-  }
-
-  Future<bool> _handleQuickEditPop(
-    WidgetRef ref,
-    OverrideQuickEdit<K, M> quickEdit,
-    String content,
-    String raw,
-  ) async {
-    if (content == raw) {
-      return true;
-    }
-    try {
-      spec.target.update(ref, (state) {
-        final listed = quickEdit.applyOverrideYaml(state.model, raw).keys;
-        final next = readRelaxed(
-          content,
-          quickEdit.schema,
-          (content) => quickEdit.applyOverrideYaml(state.model, content),
-        );
-        return spec.withoutKeys((
-          model: next.model,
-          keys: {...next.keys, ...state.keys.difference(listed)},
-        ), listed.difference(next.keys));
-      });
-      return true;
-    } catch (error) {
-      final res = await dialogs.showMessage(
-        message: TextSpan(
-          text:
-              '${compactError(error)}\n\n'
-              '${currentAppLocalizations.discardChanges}',
-        ),
-        destructive: true,
-      );
-      return res == true;
-    }
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -546,7 +559,7 @@ class OverrideView<K extends OverrideKey, M> extends ConsumerWidget {
         if (spec is OverrideQuickEdit<K, M>)
           IconButtonData(
             glyph: AppGlyphs.compose,
-            onPressed: () => _handleQuickEdit(context, ref, spec),
+            onPressed: () => showOverrideQuickEdit(context, ref, spec),
             tooltip: appLocalizations.quickEdit,
           ),
       ],
@@ -579,14 +592,12 @@ class _OverrideList<K extends OverrideKey, M> extends ConsumerWidget {
     final appLocalizations = context.appLocalizations;
     final keys = ref.watch(spec.target.select((state) => state.keys));
     final entries = spec.values.where(keys.contains);
-    return ListView(
-      padding: context.listInsets.page().copyWith(
-        top: context.sectionsTopPadding,
-        bottom: 16 + context.bottomInset,
-      ),
+    return SectionsView(
+      banner: switch (spec.target.issues) {
+        final issues? => CustomIssuesBanner(issues: ref.watch(issues)),
+        null => null,
+      },
       children: [
-        if (spec.target.issues case final issues?)
-          CustomIssuesBanner(issues: ref.watch(issues)),
         AnimatedEntries(
           children: [
             for (final (title, keys) in spec.sectionsOf(
@@ -595,12 +606,9 @@ class _OverrideList<K extends OverrideKey, M> extends ConsumerWidget {
             ))
               KeyedSubtree(
                 key: ValueKey(title),
-                child: generateAnimatedSection(
+                child: spec._section(
                   title: title,
-                  footer: [
-                    ?spec.footerOf(keys, appLocalizations),
-                    ...spec.notesOf(ref, keys, appLocalizations),
-                  ].join('\n').value,
+                  keys: keys,
                   items: [
                     for (final key in keys)
                       OverrideEntry(
@@ -631,7 +639,6 @@ class OverrideSection<K extends OverrideKey, M> extends ConsumerWidget {
     required this.title,
     required this.spec,
     this.items = const [],
-    this.footer = const [],
   });
 
   final String title;
@@ -639,7 +646,6 @@ class OverrideSection<K extends OverrideKey, M> extends ConsumerWidget {
 
   /// Keyed, since the section animates its rows in and out.
   final List<Widget> items;
-  final List<String> footer;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -650,27 +656,20 @@ class OverrideSection<K extends OverrideKey, M> extends ConsumerWidget {
         if (picked.contains(key)) key,
     ];
     void handleAdd() => showOverrideAddSheet(context, ref, spec);
-    return generateAnimatedSection(
+    return spec._section(
       title: title,
+      keys: listed,
       items: [
         ...items,
         for (final key in listed)
           OverrideEntry(key: ValueKey(key), spec: spec, overrideKey: key),
         if (listed.length < spec.values.length)
-          FormRow(
-            key: const ValueKey(#add),
-            leading: EntryButton.add(onPressed: handleAdd),
+          AddEntryRow(
             title: spec.target.addEntry(appLocalizations),
-            titleStyle: TextStyle(color: context.colorScheme.primary),
             onPressed: handleAdd,
           ),
       ],
-      footer: [
-        ...footer,
-        spec.target.description(appLocalizations),
-        ?spec.footerOf(listed, appLocalizations),
-        ...spec.notesOf(ref, listed, appLocalizations),
-      ].join('\n'),
+      footer: [spec.target.description(appLocalizations)],
     );
   }
 }

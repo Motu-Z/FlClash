@@ -49,15 +49,11 @@ final _lineSeparator = RegExp(r'\r?\n');
 final _listSeparator = RegExp(r'[,，]');
 final _whitespace = RegExp(r'\s');
 final _whitespaces = RegExp(r'\s+');
-final _ruleTypes = {for (final action in RuleAction.values) action.value};
 
 /// fake-ip-filter in rule mode takes whole rules such as
 /// `DOMAIN-SUFFIX,lan,real-ip`, so their commas never split a line.
-bool _isRule(String value) {
-  final comma = value.indexOf(',');
-  return comma > 0 &&
-      _ruleTypes.contains(value.substring(0, comma).trim().toUpperCase());
-}
+bool _isRule(String value) =>
+    value.contains(',') && RuleAction.of(value) != null;
 
 /// Lines copied out of a YAML sequence keep their `- ` marker and quotes.
 String _stripLineMarkup(String line) {
@@ -80,32 +76,6 @@ String _unquote(String value) {
     return value.substring(1, value.length - 1).trim();
   }
   return value;
-}
-
-/// Keeps each line whole: a rewrite rule's commas and quotes are its own.
-ParsedInput<String> parseLineInput(
-  String text, {
-  Set<String> existing = const {},
-}) {
-  final entries = <String>[];
-  final seen = <String>{};
-  var skippedExisting = 0;
-  for (final line in text.split(_lineSeparator)) {
-    final value = line.trim();
-    if (value.isEmpty || !seen.add(value)) {
-      continue;
-    }
-    if (existing.contains(value)) {
-      skippedExisting++;
-      continue;
-    }
-    entries.add(value);
-  }
-  return ParsedInput(
-    entries: entries,
-    skippedExisting: skippedExisting,
-    issues: const [],
-  );
 }
 
 ParsedInput<String> parseListInput(

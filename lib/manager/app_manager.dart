@@ -1,8 +1,9 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/common/system_dns.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/host/app_host.dart';
+import 'package:fl_clash/host/generated/host_api.dart' show HostApi;
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -33,11 +34,7 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
     scheduleMicrotask(() {
       if (mounted) {
         _updateVisible(WidgetsBinding.instance.lifecycleState);
-      }
-    });
-    ref.listenManual(configProvider, (prev, next) {
-      if (prev != next) {
-        ref.read(storeActionProvider.notifier).savePreferencesDebounce();
+        unawaited(ref.read(systemActionProvider.notifier).readLocalIp());
       }
     });
     ref.listenManual(groupsProvider, (prev, next) {
@@ -57,20 +54,49 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
         ref.read(proxiesActionProvider.notifier).updateGroupsDebounce();
       }
     });
-    ref.listenManual(suspendProvider, (prev, next) {
-      if (prev != next) {
-        ref.read(setupActionProvider.notifier).syncSuspend();
+    if (system.hasTunnelExtension) {
+      // For what MCP can do only while the app is open.
+      ref.listenManual(appVisibleProvider, (_, shown) {
+        final told = host.client.send(HostApi.uiShown(shown: shown));
+        unawaited(
+          told.onError<Object>(
+            (error, _) => commonPrint.log(
+              'The host does not know whether it is seen: '
+              '${compactError(error)}',
+              logLevel: LogLevel.warning,
+            ),
+          ),
+        );
+      }, fireImmediately: true);
+    }
+    ref.listenManual(ignoredInboundsProvider, (_, next) {
+      if (next != null) {
+        _showIgnoredInbounds(next);
       }
     });
-    if (system.isMacOS && !safeModeBuild) {
-      unawaited(restoreLegacySystemDns());
-    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _showIgnoredInbounds(IgnoredInboundsNotice notice) {
+    dialogs.showBanner(
+      currentAppLocalizations.ignoredInbounds(notice.count),
+      level: BannerLevel.warning,
+      onTap: () => _editProfile(notice.profileId),
+    );
+  }
+
+  void _editProfile(int profileId) {
+    final context = rootNavigatorKey.currentContext;
+    final profile = ref.read(profilesProvider).getProfile(profileId);
+    if (context == null || profile == null) {
+      return;
+    }
+    unawaited(navigationPort?.editProfile(context, profile));
   }
 
   void _updateVisible(AppLifecycleState? state) {
@@ -85,17 +111,24 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
   @override
   Future<void> didChangeAppLifecycleState(AppLifecycleState state) async {
     _updateVisible(state);
+    if (state == AppLifecycleState.paused) {
+      unawaited(ref.read(systemActionProvider.notifier).saveSettings());
+    }
     if (state == AppLifecycleState.resumed) {
+      // Where the Core runs in an extension, nothing tells the app of a network.
+      if (system.hasTunnelExtension) {
+        unawaited(ref.read(systemActionProvider.notifier).updateLocalIp());
+      }
       unawaited(ref.read(locationPermissionsProvider.notifier).refresh());
       // A certificate removed meanwhile stops decryption before the next start.
-      if (rsFeature && ref.read(patchClashConfigProvider).mitm.enable) {
+      if (ref.read(patchClashConfigProvider).mitm.enable) {
         unawaited(ref.read(mitmTrustStateProvider.notifier).refresh());
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) {
           return;
         }
-        ref.read(routeTrackerProvider.notifier).markResumed();
+        ref.read(watchedProbesProvider).resumed();
       });
     }
   }
@@ -116,11 +149,9 @@ class AppEnvManager extends ConsumerWidget {
 
   const AppEnvManager({super.key, required this.child});
 
-  /// A packaged build declares its channel in `env.json`; only a run from
-  /// source wears the ribbon, and only off the stable channel.
-  String? _bannerMessage({required bool safeMode}) {
-    if (safeMode) {
-      return 'SAFE MODE';
+  String? _bannerMessage({required bool developerBuild}) {
+    if (developerBuild) {
+      return 'DEVELOPER';
     }
     final env = globalState.appEnv;
     if (!kDebugMode || env == 'stable') {
@@ -131,7 +162,9 @@ class AppEnvManager extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final message = _bannerMessage(safeMode: ref.watch(safeModeProvider));
+    final message = _bannerMessage(
+      developerBuild: ref.watch(isDeveloperBuildProvider),
+    );
     if (message == null) {
       return child;
     }
@@ -166,7 +199,7 @@ class _Sidebar extends ConsumerWidget {
     return NavigationSidebar(
       destinations: [
         for (final item in items)
-          SidebarDestination(glyph: item.glyph, label: item.label.label),
+          NavigationDestination(glyph: item.glyph, label: item.label.label),
       ],
       selectedIndex: currentIndex,
       expanded: canExpand && sidebarExpanded,
@@ -185,6 +218,28 @@ class _Sidebar extends ConsumerWidget {
         isMacOS: system.isMacOS,
         version: version,
       ),
+    );
+  }
+}
+
+class _SidePaddingRemoved extends StatelessWidget {
+  const _SidePaddingRemoved({
+    required this.left,
+    required this.right,
+    required this.child,
+  });
+
+  final bool left;
+  final bool right;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return MediaQuery.removePadding(
+      context: context,
+      removeLeft: left,
+      removeRight: right,
+      child: child,
     );
   }
 }
@@ -245,10 +300,9 @@ class AppSidebarContainer extends ConsumerWidget {
                   ? chrome.withValues(alpha: backdropOpacity)
                   : chrome,
               shape: BorderDirectional(end: Divider.createBorderSide(context)),
-              child: MediaQuery.removePadding(
-                context: context,
-                removeLeft: !isLtr,
-                removeRight: isLtr,
+              child: _SidePaddingRemoved(
+                left: !isLtr,
+                right: isLtr,
                 child: _Sidebar(
                   items: navigationItems,
                   currentIndex: currentIndex,
@@ -264,10 +318,9 @@ class AppSidebarContainer extends ConsumerWidget {
               child: LayoutBuilder(
                 builder: (_, constraints) {
                   _updateSideBarWidth(ref, constraints.maxWidth);
-                  return MediaQuery.removePadding(
-                    context: context,
-                    removeLeft: hasSidebar && isLtr,
-                    removeRight: hasSidebar && !isLtr,
+                  return _SidePaddingRemoved(
+                    left: hasSidebar && isLtr,
+                    right: hasSidebar && !isLtr,
                     child: child,
                   );
                 },

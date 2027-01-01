@@ -23,13 +23,19 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
+permissions:
+  contents: read
+
 env:
   # Branch builds reuse the cache; release builds must not overwrite it.
   BRANCH_CACHE: ${{ !startsWith(github.ref, 'refs/tags/') }}
-  FLUTTER_VERSION: '3.50.1'
-  GO_VERSION: '1.27.1'
+  FLUTTER_VERSION: '3.50.3'
+  FLUTTER_OHOS_VERSION: '3.50.0+ohos-0.0.1-pre'
+  FLUTTER_OHOS_COMMIT: 9b4e3db89ed77afbfe625e074e78b70e4c6d928e
+  NDK_VERSION: r28c
 
 jobs:
+
   dart:
     name: Dart
     # A private copy pays for its Actions minutes, so it runs the checks only when
@@ -44,12 +50,21 @@ jobs:
           submodules: true
 
       - name: Test git hooks
-        run: bash tool/hooks/test.sh
+        run: make hooks-test
+
+      # It loads TypeScript as it is, which older Node releases do not.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Test the HarmonyOS extension
+        run: make ohos-test CXX=clang++
 
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: plugins/rust_api/rust
+          workspaces: plugins/bridge/rust
           cache-directories: .dart_tool/hooks_runner
           save-if: ${{ env.BRANCH_CACHE }}
 
@@ -74,23 +89,15 @@ jobs:
         run: bash tool/sqlite_asset_mirror.sh
 
       - name: Check format
-        run: dart format --output=none --set-exit-if-changed lib test tool plugins
+        run: make fmt-check
 
       - name: Analyze
-        run: flutter analyze --no-fatal-infos
+        run: make analyze
 
-      - name: Analyze with the rsFeature checks stripped
-        run: bash tool/strip_check.sh
-
-      - name: Skip the Go core build hook
-        run: |
-          yq -i '.hooks.user_defines.setup.build_assets = false' pubspec.yaml
-
-      - name: Run tests
-        run: dart run tool/test.dart -- --reporter expanded --coverage
-
-      - name: Check coverage
-        run: dart run tool/check_coverage.dart coverage/lcov.info 75
+      - name: Run tests and check coverage
+        env:
+          CARGO_FLCLASH_SKIP_CORE: 1
+        run: make coverage
 
   plugins:
     name: Plugins
@@ -110,17 +117,93 @@ jobs:
           cache: ${{ env.BRANCH_CACHE }}
 
       - name: Validate local Flutter packages
-        run: bash tool/check_plugins.sh
+        run: make plugins-check
 
       - name: Validate setup hooks package
-        working-directory: plugins/setup/setup_hooks
-        run: |
-          dart pub get
-          dart analyze
-          dart test
+        run: make setup-hooks-check
 
-  go:
-    name: Go core
+  desktop:
+    name: Desktop ${{ matrix.platform }}
+    if: (github.event_name == 'workflow_dispatch' || !github.event.repository.private) && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+          - platform: windows
+            os: windows-2022
+            flutter-channel: master
+          - platform: macos
+            os: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - &fetch-ca
+        name: Fetch CA certificates
+        shell: bash
+        run: bash concord/tool/fetch_ca_bundle.sh
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-${{ matrix.platform }}
+          workspaces: |
+            services/helper
+            services/door
+            services/cli
+            services/host
+            services/tunnel
+            plugins/bridge/rust
+          cache-directories: .dart_tool/hooks_runner
+
+      - name: Enable git long paths (Windows)
+        if: matrix.platform == 'windows'
+        run: git config --global core.longpaths true
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ matrix.flutter-channel || 'stable' }}
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgtk-3-dev
+
+      - name: Setup Xcode
+        if: matrix.platform == 'macos'
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app || sudo xcode-select -s /Applications/Xcode_26.2.app
+          xcodebuild -version
+
+      # BoringSSL's x86_64 assembly needs NASM; arm64 assembles with clang-cl.
+      - &install-nasm
+        name: Install NASM
+        if: runner.os == 'Windows' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          choco install nasm --no-progress -y > /dev/null
+          echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+          echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # Compiles the desktop runners and the native plugin code that only the
+      # tagged release matrix built before; the bundle itself is discarded.
+      - name: Build debug bundle
+        run: flutter build ${{ matrix.platform }} --debug
+
+  android:
+    name: Android unit tests
     if: *checks
     runs-on: ubuntu-latest
     steps:
@@ -129,60 +212,139 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: ${{ env.BRANCH_CACHE }}
-          cache-dependency-path: core/go.sum
+      - *fetch-ca
 
-      - name: Validate Go core wrapper
-        working-directory: core
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: ${{ env.BRANCH_CACHE }}
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Setup NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          link-to-sdk: true
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Run Android unit tests
+        working-directory: android
         env:
-          CGO_ENABLED: 0
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
-          if ! compgen -G '*_test.go' > /dev/null; then
-            echo 'No Go tests found in core/; the test step would pass vacuously.' >&2
-            exit 1
-          fi
-          test -z "$(gofmt -l ./*.go ./cmd ./mobile ./platform ./timezone ./tun)" || {
-            gofmt -l ./*.go ./cmd ./mobile ./platform ./timezone ./tun >&2
-            exit 1
-          }
-          go test -count=1 .
-          go vet . ./cmd/...
-          GOOS=linux go vet ./platform
+          {
+            echo "flutter.sdk=$FLUTTER_ROOT"
+            echo "sdk.dir=$ANDROID_HOME"
+          } > local.properties
+          wrapper="$FLUTTER_ROOT/bin/cache/artifacts/gradle_wrapper"
+          test -d "$wrapper" || flutter precache
+          cp -R "$wrapper/." .
+          chmod +x gradlew
+          # `:core` builds the Rust library, so one ABI of it is built.
+          ./gradlew :common:testDebugUnitTest :service:testDebugUnitTest :app:testDebugUnitTest :core:testDebugUnitTest :observer:testDebugUnitTest :system:testDebugUnitTest \
+            -Ptarget-platform=android-arm64 \
+            -x :app:compileFlutterBuildDebug -x :app:copyFlutterAssetsDebug
 
   rust:
-    name: Rust
+    name: Rust (${{ matrix.part }})
     if: *checks
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # A part without workspaces builds nothing worth a cache.
+        include:
+          - part: fmt
+          - part: helper
+            workspaces: |
+              services/helper
+              services/door
+              services/cli
+          - part: host
+            workspaces: services/host
+          - part: tunnel
+            workspaces: services/tunnel
+          - part: bridge
+            workspaces: plugins/bridge/rust
+            packages: libgtk-3-dev
+          - part: jni
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Setup Rust cache
+        if: matrix.workspaces
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.part }}
+          workspaces: ${{ matrix.workspaces }}
+          save-if: ${{ env.BRANCH_CACHE }}
+
+      - name: Install Linux build dependencies
+        if: matrix.packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ${{ matrix.packages }}
+
+      - name: Check
+        run: make rust-check-${{ matrix.part }}
+
+  rust-core:
+    name: Rust core
+    if: *checks
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            services/helper
-            plugins/rust_api/rust
+          workspaces: concord
           save-if: ${{ env.BRANCH_CACHE }}
 
-      - name: Install Linux build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.20.2
 
-      - name: Check format
-        run: |
-          cargo fmt --manifest-path services/helper/Cargo.toml -- --check
-          cargo fmt --manifest-path plugins/rust_api/rust/Cargo.toml -- --check
+      - *fetch-ca
+
+      - name: Check format, lints, crate layers and schema
+        run: make core-check
 
       - name: Run tests
-        run: |
-          cargo test --manifest-path services/helper/Cargo.toml
-          cargo test --manifest-path plugins/rust_api/rust/Cargo.toml
+        run: make core-test
+
+      - name: Setup Dart
+        uses: dart-lang/setup-dart@v1
+
+      - name: Check the config the app sends
+        run: make core-sent-config
+
+      - name: Check dependencies, fuzz targets and the release build's size
+        run: make core-release-check
 
   windows-helper-test:
     name: Windows helper test
@@ -198,17 +360,14 @@ jobs:
           workspaces: services/helper
           save-if: ${{ env.BRANCH_CACHE }}
 
-      - name: Check format
-        run: cargo fmt --manifest-path services/helper/Cargo.toml -- --check
-
       - name: Run Windows service tests
-        run: cargo test --manifest-path services/helper/Cargo.toml --features windows-service
+        run: cargo test --manifest-path services/helper/Cargo.toml --features windows-service -- --include-ignored
 
   version:
     name: Version
     # A v tag releases wherever it is pushed, upstream or fork; a fork can also
     # release a branch through an explicit manual dispatch.
-    if: &release "(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.release)"
+    if: &release (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.release)
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.tag.outputs.version }}
@@ -236,7 +395,7 @@ jobs:
             exit 1
           fi
           name="${BASH_REMATCH[1]}"
-          committed="$(sed -n 's/^version: .*+\([0-9]*\)$/\1/p' pubspec.yaml)"
+          committed="$(sed -n 's/^version: .*\+\([0-9]*\)$/\1/p' pubspec.yaml)"
           build="$(date -u +%Y%m%d%H)"
           if ((build <= ${committed:-0})); then
             build=$((committed + 1))
@@ -249,7 +408,7 @@ jobs:
     needs: version
     env:
       IS_STABLE: ${{ !contains(inputs.tag || github.ref_name, '-') }}
-      # A fork tag carries a `-ZMotu.N` suffix, which SemVer reads as a
+      # A fork tag carries a `-M.N` suffix, which SemVer reads as a
       # prerelease while the fork means it as that fork's own release.
       FORK_RELEASE: ${{ contains(inputs.tag || github.ref_name, '-M.') || contains(inputs.tag || github.ref_name, '-ZMotu.') }}
     runs-on: ${{ matrix.os }}
@@ -260,6 +419,7 @@ jobs:
           - platform: windows
             os: Windows-2022
             arch: amd64
+            flutter-channel: master
           - platform: windows
             os: windows-11-arm
             arch: arm64
@@ -288,19 +448,15 @@ jobs:
           sed "s/^version: .*/version: $VERSION/" pubspec.yaml > pubspec.yaml.tmp
           mv pubspec.yaml.tmp pubspec.yaml
 
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: ${{ env.BRANCH_CACHE }}
-          cache-dependency-path: core/go.sum
-
       - name: Enable git long paths (Windows)
         if: startsWith(matrix.os, 'windows')
         run: git config --global core.longpaths true
 
-      # Stable publishes no Windows arm64 archive; master makes the action
-      # clone the SDK at the pinned tag and let it fetch the host's own Dart SDK.
+      - *install-nasm
+
+      # master makes the action clone the SDK at the pinned tag and let it fetch the host's own Dart SDK.
+      # Stable has no archive for Windows or Linux arm64, and the action opens the Windows x64 one with
+      # unzip, which Git for Windows stopped shipping (git-for-windows/git#6585).
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -313,20 +469,10 @@ jobs:
           flutter --version
           flutter pub get
 
-      # The core embeds this bundle and FlClashHttpOverrides.trustCoreRoots loads it for Dart.
-      # Pinned by hash, so a new bundle from https://curl.se/docs/caextract.html is a reviewed bump.
-      - name: Fetch CA certificates
-        shell: bash
-        env:
-          CA_BUNDLE: cacert-2026-09-25.pem
-          CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
-        run: |
-          bundle=core/Clash.Meta/component/ca/ca-certificates.crt
-          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
-          echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -
+      - *fetch-ca
 
       - name: Setup
-        # `dart run` first runs every build hook for this runner, the Go core included; the packager builds the Windows binaries for the target itself.
+        # `dart run` first runs every build hook for this runner, the Core included; the packager builds the Windows binaries for the target itself.
         # A fork tag is a release of its own, even though SemVer reads its `-M.N` suffix as a prerelease.
         run: dart tool/package.dart ${{ matrix.platform }} ${{ (env.IS_STABLE == 'true' || env.FORK_RELEASE == 'true') && '--env stable' || '' }} -v
 
@@ -375,17 +521,18 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Skip native build hooks
-        run: |
-          yq -i '.hooks.user_defines.setup.build_assets = false | .hooks.user_defines.rust_api.build_assets = false' pubspec.yaml
-
       - name: Merge the build manifests
+        env:
+          CARGO_FLCLASH_SKIP_CORE: 1
+          CARGO_FLCLASH_SKIP_BRIDGE: 1
         run: dart run tool/package.dart merge artifacts/* --out dist
 
       - name: Prepare release notes
         shell: bash
         env:
           TAG: ${{ env.RELEASE_TAG }}
+          CARGO_FLCLASH_SKIP_CORE: 1
+          CARGO_FLCLASH_SKIP_BRIDGE: 1
         run: |
           version=$(jq -r '.artifacts[0].version' dist/manifest.json)
           dart run tool/changelog.dart fork-notes --tag "$TAG" --out fork_changes.md
@@ -408,9 +555,6 @@ jobs:
           )
           PY
 
-      - name: Check every file the release is looked up by
-        run: dart run tool/package.dart check dist
-
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
@@ -422,22 +566,3 @@ jobs:
           # is Latest on the fork even though its tag reads as a prerelease.
           prerelease: ${{ env.IS_STABLE != 'true' && env.FORK_RELEASE != 'true' }}
           make_latest: ${{ env.IS_STABLE == 'true' || env.FORK_RELEASE == 'true' }}
-
-      # After the packages, so a failed post holds none of them back.
-      - name: Post to Telegram
-        if: ${{ github.repository == 'chen08209/FlClash' }}
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TAG: ${{ env.RELEASE_TAG }}
-        run: dart tool/publish.dart telegram "$TAG"
-
-      # Runs last, so a failed cleanup holds back no announcement or package.
-      - name: Delete superseded prereleases
-        if: ${{ github.repository == 'chen08209/FlClash' }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ env.RELEASE_TAG }}
-        run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s add > releases.json
-          dart tool/publish.dart prune "$TAG" --releases releases.json

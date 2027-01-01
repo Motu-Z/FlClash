@@ -1,9 +1,18 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 const _self = 'test/lint/mitm_fixtures_test.dart';
+const _markerFile = 'tool/hooks/mitm_markers.txt';
+const _linkFile = 'tool/hooks/mitm_links.txt';
+const _spelledOut = {
+  _self,
+  _markerFile,
+  _linkFile,
+  'tool/hooks/commit_msg_test.sh',
+};
 const _allowFile = 'test/lint/mitm_fixture_hosts.txt';
 
 final _scoped = RegExp(r'(^|/)[^/]*(mitm|module)[^/]*$|/(mitm|modules?)/');
@@ -34,25 +43,19 @@ final _reserved = RegExp(
 );
 
 /// Authors and channels the headers of published third-party modules carry.
-const _markers = [
-  'fmz200',
-  'chavyleung',
-  'zirawell',
-  'kokoryh',
-  'luestr',
-  'app2smile',
-  'maasea',
-  'keywos',
-  'blackmatrix7',
-  'ifflagged',
-  'ddgksf2013',
-  'lodepuly',
-  'wool_scripts',
-  'tg-channel',
-  'tg-group',
-  '可莉',
-  '奶思',
+final _markers = [
+  for (final line in File(_markerFile).readAsLinesSync())
+    if (line.isNotEmpty && !line.startsWith('#')) line,
 ];
+
+const _markRule =
+    'no tracked file or commit message names a published third-party '
+    "module's author or channel (.agents/rules.md); write a neutral sample "
+    'or describe the behaviour.';
+const _linkRule =
+    'no tracked file or commit message links a third-party module or script '
+    "(.agents/rules.md); a client's official reference goes in $_linkFile as "
+    '"<URL prefix> # why".';
 
 final _thirdPartyNotice = RegExp(r'^(SOURCES\.md|LICENSE.*)$');
 
@@ -134,7 +137,22 @@ bool _passes(String host, Set<String> allowed) =>
 int _lineOf(String source, int offset) =>
     '\n'.allMatches(source.substring(0, offset)).length + 1;
 
-List<String> _fixtureProblems(String path, String source, _Allowed allowed) {
+List<String> _markProblems(String path, String source) {
+  final lower = source.toLowerCase();
+  final problems = <String>[];
+  for (final marker in _markers) {
+    final index = lower.indexOf(marker.toLowerCase());
+    if (index >= 0) {
+      problems.add(
+        '$path:${_lineOf(lower, index)} — `$marker` marks a published '
+        'third-party module: $_markRule',
+      );
+    }
+  }
+  return problems;
+}
+
+List<String> _hostProblems(String path, String source, _Allowed allowed) {
   final problems = <String>[];
   final texts = path.endsWith('.dart') ? _dartTexts(source) : [(0, source)];
   for (final (start, text) in texts) {
@@ -151,53 +169,74 @@ List<String> _fixtureProblems(String path, String source, _Allowed allowed) {
       }
     }
   }
-  final lower = source.toLowerCase();
-  for (final marker in _markers) {
-    final index = lower.indexOf(marker.toLowerCase());
-    if (index >= 0) {
-      problems.add(
-        '$path:${_lineOf(source, index)} — `$marker` marks a published '
-        'third-party module; write a neutral sample instead.',
-      );
-    }
-  }
   return problems;
 }
 
-/// Matches each path in the `/` form [_self], [_scoped] and [_allowFile] use,
-/// however [style] writes it; reads it as written.
+/// [paths] are in the `/` form `git ls-files` prints; [read] returns null for
+/// a file that is not text, such as the binary geo data.
 List<String> _scanProblems(
   Iterable<String> paths,
-  String Function(String path) read,
-  _Allowed allowed, {
-  p.Context? style,
-}) {
+  String? Function(String path) read,
+  _Allowed allowed,
+) {
   final problems = <String>[];
-  final seen = <String>{};
-  for (final native in paths) {
-    final path = p.posix.joinAll((style ?? p.context).split(native));
-    if (path == _self || path == _allowFile) continue;
+  final held = <String>{};
+  for (final path in paths) {
+    if (_spelledOut.contains(path)) continue;
+    final name = path.toLowerCase();
+    for (final marker in _markers) {
+      if (name.contains(marker.toLowerCase())) {
+        problems.add(
+          '$path — the name has `$marker`, a published third-party '
+          "module's: $_markRule",
+        );
+      }
+    }
     if (path.startsWith('test/') &&
         _thirdPartyNotice.hasMatch(p.posix.basename(path))) {
       problems.add('$path — fixtures carry no third-party notices.');
       continue;
     }
-    if (!_scoped.hasMatch(path)) continue;
-    seen.add(path);
-    problems.addAll(_fixtureProblems(path, read(native), allowed));
+    final source = read(path);
+    if (source == null) continue;
+    problems.addAll(_markProblems(path, source));
+    final fixtureTree = path.startsWith('lib/') || path.startsWith('test/');
+    if (!fixtureTree || path == _allowFile || !_scoped.hasMatch(path)) continue;
+    held.add(path);
+    problems.addAll(_hostProblems(path, source, allowed));
   }
   for (final path in allowed.keys) {
-    if (!seen.contains(path) && File(path).existsSync()) {
+    if (!held.contains(path) && File(path).existsSync()) {
       problems.add('$_allowFile names $path, which the check does not read.');
     }
   }
   return problems;
 }
 
+List<String> _trackedFiles() {
+  final listed = Process.runSync('git', [
+    'ls-files',
+    '-z',
+  ], stdoutEncoding: utf8);
+  expect(listed.exitCode, 0, reason: '${listed.stderr}');
+  return [
+    for (final path in (listed.stdout as String).split('\x00'))
+      if (path.isNotEmpty && File(path).existsSync()) path,
+  ];
+}
+
+String? _readText(String path) {
+  try {
+    return File(path).readAsStringSync();
+  } on FileSystemException {
+    return null;
+  }
+}
+
 void main() {
   group('the fixture check', () {
     List<String> check(String source, [_Allowed allowed = const {}]) =>
-        _fixtureProblems('test/x_mitm_test.dart', source, allowed);
+        _hostProblems('test/x_mitm_test.dart', source, allowed);
 
     test('passes reserved hosts and code that only looks like one', () {
       expect(
@@ -239,41 +278,60 @@ hostname = a.test, *.example.com, api.example.net, b.localhost
         isEmpty,
       );
     });
-
-    test('reports the marks of a published module', () {
-      expect(check("const a = '#!author=fmz200';"), [contains('fmz200')]);
-    });
   });
 
-  test('reads a Windows path in the repository form', () {
-    final files = {
-      r'test\lint\mitm_fixtures_test.dart': "const a = 'fmz200';",
-      r'lib\features\mitm\rules.dart': "const a = 'ads.real.com';",
-      r'test\fixtures\LICENSE': '',
+  test('reports a mark in any text file and a host only in MITM sources', () {
+    final marker = _markers.first;
+    final text = 'https://real.com\n#!author=${marker.toUpperCase()}';
+    final files = <String, String?>{
+      'README.md': text,
+      'docs/mitm.md': text,
+      'lib/common/utils.dart': "const a = '$marker';",
+      'lib/features/mitm/rules.dart': "const a = 'ads.real.com';",
+      'test/fixtures/LICENSE': '',
+      'assets/data/GEOSITE.dat': null,
+      'docs/$marker/a.txt': 'neutral',
+      'assets/images/${marker.toUpperCase()}.png': null,
+      for (final path in _spelledOut) path: marker,
     };
 
-    expect(
-      _scanProblems(
-        files.keys,
-        (path) => files[path]!,
-        const {},
-        style: p.windows,
+    expect(_scanProblems(files.keys, (path) => files[path], const {}), [
+      startsWith('README.md:2 — `$marker`'),
+      startsWith('docs/mitm.md:2 — `$marker`'),
+      startsWith('lib/common/utils.dart:1 — `$marker`'),
+      startsWith('lib/features/mitm/rules.dart:1 — ads.real.com'),
+      startsWith('test/fixtures/LICENSE — '),
+      startsWith('docs/$marker/a.txt — the name has `$marker`'),
+      startsWith(
+        'assets/images/${marker.toUpperCase()}.png — the name has `$marker`',
       ),
-      [
-        startsWith('lib/features/mitm/rules.dart:1 — ads.real.com'),
-        startsWith('test/fixtures/LICENSE — '),
-      ],
+    ]);
+  });
+
+  test('gives a reason for each listed reference', () {
+    final entry = RegExp(r'^https://\S+/ # \S');
+    for (final line in File(_linkFile).readAsLinesSync()) {
+      if (line.startsWith('#')) continue;
+      expect(entry.hasMatch(line), isTrue, reason: line);
+    }
+  });
+
+  test('the tracked tree links no module or script', () {
+    final found = Process.runSync('bash', [
+      'tool/hooks/module_links.sh',
+      ..._trackedFiles().where((path) => !_spelledOut.contains(path)),
+    ], stdoutEncoding: utf8);
+    expect(
+      found.exitCode,
+      0,
+      reason: '$_linkRule\n${found.stdout}${found.stderr}',
     );
   });
 
-  test('MITM sources and fixtures hold only reserved hosts', () {
+  test('the tracked tree carries no published module', () {
     final problems = _scanProblems(
-      [
-        for (final root in ['lib', 'test'])
-          for (final entity in Directory(root).listSync(recursive: true))
-            if (entity is File) entity.path,
-      ],
-      (path) => File(path).readAsStringSync(),
+      _trackedFiles(),
+      _readText,
       _readAllowed(File(_allowFile).readAsStringSync()),
     );
     expect(problems, isEmpty, reason: problems.join('\n'));

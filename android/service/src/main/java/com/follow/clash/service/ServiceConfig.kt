@@ -1,25 +1,35 @@
 package com.follow.clash.service
 
+import android.content.Context
+import androidx.core.content.edit
+import com.follow.clash.common.GlobalState
 import com.follow.clash.service.models.NotificationParams
-import com.follow.clash.service.models.VpnOptions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+private const val ALWAYS_ON = "always_on"
+
 object ServiceConfig {
-    @Volatile
-    private var currentVpnOptions: VpnOptions? = null
     private val mutableNotificationParams = MutableStateFlow(NotificationParams())
     private val mutableMitm = MutableStateFlow(false)
-
-    val vpnOptions: VpnOptions?
-        get() = currentVpnOptions
 
     val notificationParams = mutableNotificationParams.asStateFlow()
 
     val mitm = mutableMitm.asStateFlow()
 
-    fun updateVpnOptions(options: VpnOptions) {
-        currentVpnOptions = options
+    private val saved by lazy { GlobalState.application.getSharedPreferences("service", Context.MODE_PRIVATE) }
+    private val mutableAlwaysOn by lazy { MutableStateFlow(saved.getBoolean(ALWAYS_ON, false)) }
+
+    /**
+     * The system keeps this app's VPN up, and may block what goes around it. Saved, as a start that is paused
+     * at once has no VPN to ask the system about.
+     */
+    val alwaysOn get() = mutableAlwaysOn.asStateFlow()
+
+    fun updateAlwaysOn(on: Boolean) {
+        if (mutableAlwaysOn.value == on) return
+        mutableAlwaysOn.value = on
+        saved.edit { putBoolean(ALWAYS_ON, on) }
     }
 
     fun updateNotificationParams(params: NotificationParams) {

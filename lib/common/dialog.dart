@@ -1,12 +1,18 @@
 import 'dart:async';
 
-import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/widgets/widgets.dart';
+import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:url_launcher/url_launcher.dart';
+
+import 'age_secret_key_dialog.dart';
+import 'app_localizations.dart';
+import 'context.dart';
+import 'input_limits.dart';
+import 'print.dart';
+import 'string.dart';
+import 'web_page.dart';
 
 class Dialogs {
   Dialogs._();
@@ -30,14 +36,16 @@ class Dialogs {
     return rootNavigatorKey.currentContext!;
   }
 
+  /// [keepsOpen] is false for one with nothing in it to lose.
   Future<T?> showCommonDialog<T>({
     required Widget child,
     BuildContext? context,
     bool? dismissible,
+    bool keepsOpen = true,
   }) async {
     return showFloatingDialog<T>(
       context: context ?? _context,
-      child: child,
+      child: keepsOpen ? KeptOpen(child: child) : child,
       dismissible: dismissible ?? true,
     );
   }
@@ -50,6 +58,7 @@ class Dialogs {
     String? cancelText,
     bool? dismissible,
     bool destructive = false,
+    bool autofocusConfirm = false,
   }) {
     return _showMessage(
       message: message,
@@ -59,8 +68,45 @@ class Dialogs {
       cancelText: cancelText,
       dismissible: dismissible,
       destructive: destructive,
+      autofocusConfirm: autofocusConfirm,
       cancelable: true,
     );
+  }
+
+  Future<bool> confirmDelete(String message) async {
+    final res = await showMessage(
+      message: TextSpan(text: message),
+      destructive: true,
+      confirmText: currentAppLocalizations.delete,
+    );
+    return res == true;
+  }
+
+  Future<bool> confirmLink({
+    required String title,
+    required String url,
+    required String Function(String url) message,
+  }) async {
+    final parts = message(url).split(url);
+    final color = _context.colorScheme.primary;
+    final res = await showMessage(
+      title: title,
+      message: TextSpan(
+        children: [
+          TextSpan(text: parts.first),
+          TextSpan(
+            text: url,
+            style: TextStyle(
+              color: color,
+              decoration: TextDecoration.underline,
+              decorationColor: color,
+            ),
+          ),
+          if (parts.length > 1) TextSpan(text: parts.last),
+        ],
+      ),
+    );
+    return res == true;
   }
 
   /// Asked on leaving with unsaved changes: true saves, false leaves without
@@ -95,13 +141,16 @@ class Dialogs {
     String? cancelText,
     bool? dismissible,
     bool destructive = false,
+    bool autofocusConfirm = false,
   }) async {
     return showCommonDialog<bool>(
       context: context,
       dismissible: dismissible,
+      keepsOpen: false,
       child: Builder(
         builder: (context) {
           final appLocalizations = context.appLocalizations;
+          final confirm = Text(confirmText ?? appLocalizations.confirm);
           return AlertDialog(
             title: title ?? appLocalizations.tip,
             destructive: destructive,
@@ -117,7 +166,10 @@ class Dialogs {
                 onPressed: () {
                   Navigator.of(context).pop(true);
                 },
-                child: Text(confirmText ?? appLocalizations.confirm),
+                child:
+                    autofocusConfirm && RemoteFocusAdapter.isEnabledOf(context)
+                    ? _RemoteAutofocus(child: confirm)
+                    : confirm,
               ),
             ],
             child: SelectableText.rich(
@@ -182,6 +234,7 @@ class Dialogs {
         title: title,
         value: value,
         labelText: appLocalizations.url,
+        keyboardType: TextInputType.url,
         inputFormatters: TextInputLimits.limit(TextInputLimits.url),
         validator: (value) {
           if (value == null || value.isEmpty) {
@@ -196,31 +249,21 @@ class Dialogs {
     );
   }
 
-  Future<String?> showPasswordInput({required String title}) {
-    return showCommonDialog<String>(
-      child: InputDialog(
-        title: title,
-        value: '',
-        labelText: currentAppLocalizations.password,
-        obscureText: true,
-      ),
-    );
-  }
-
-  Future<String?> showAgeSecretKeyInput() {
-    final appLocalizations = currentAppLocalizations;
-    return showCommonDialog<String>(
-      child: InputDialog(
-        title: appLocalizations.ageEncryptedProfile,
-        value: '',
-        labelText: appLocalizations.ageSecretKey,
-        obscureText: true,
-        validator: (value) => value == null || value.trim().isEmpty
-            ? appLocalizations.emptyTip(appLocalizations.ageSecretKey)
-            : null,
-      ),
-    );
-  }
+  /// Null when the user gives up, else what [save] came to with the last key.
+  /// It stays open on a key [refusalOf] words an error for.
+  Future<Future<void> Function()?> showAgeSecretKeyInput({
+    required String value,
+    required String? refusal,
+    required Future<void> Function(String key) save,
+    required String? Function(Object error) refusalOf,
+  }) => showCommonDialog<Future<void> Function()>(
+    child: AgeSecretKeyDialog(
+      value: value,
+      refusal: refusal,
+      save: save,
+      refusalOf: refusalOf,
+    ),
+  );
 
   void showBanner(
     String text, {
@@ -238,9 +281,9 @@ class Dialogs {
     BannerHost.maybeOf(context)?.show(text, level: level, onTap: onTap);
   }
 
-  Future<void> copy(String text) async {
+  Future<void> copy(String text, {String? done}) async {
     await Clipboard.setData(ClipboardData(text: text));
-    showBanner(currentAppLocalizations.copySuccess);
+    showBanner(done ?? currentAppLocalizations.copySuccess);
   }
 
   void showFailures(List<UpdatingMessage> failures) {
@@ -254,15 +297,28 @@ class Dialogs {
           level: BannerLevel.error,
         );
       default:
-        showBanner(
-          appLocalizations.failedCount(failures.length),
-          level: BannerLevel.error,
-          onTap: () {
-            unawaited(showFailureDetails(failures));
-          },
-        );
+        showFailureCount(failures);
     }
   }
+
+  void showFailureCount(List<UpdatingMessage> failures) => showBanner(
+    currentAppLocalizations.failedCount(failures.length),
+    level: BannerLevel.error,
+    onTap: () {
+      unawaited(showFailureDetails(failures));
+    },
+  );
+
+  /// For what the user is to find again, so it stays until they close it.
+  void showKept(String text) {
+    commonPrint.log(text, logLevel: LogLevel.warning);
+    unawaited(showAlert(message: TextSpan(text: text), dismissible: false));
+  }
+
+  void showSettingsNotSaved() => showBanner(
+    currentAppLocalizations.settingsNotSaved,
+    level: BannerLevel.error,
+  );
 
   void showMixedPortReset(Object value, int port) {
     commonPrint.log(
@@ -284,8 +340,32 @@ class Dialogs {
     if (res != true) {
       return;
     }
-    unawaited(launchUrl(Uri.parse(url)));
+    unawaited(openWebPage(Uri.parse(url)));
   }
+}
+
+// TextButton takes no autofocus; the node above its label is the button's own.
+class _RemoteAutofocus extends StatefulWidget {
+  final Widget child;
+
+  const _RemoteAutofocus({required this.child});
+
+  @override
+  State<_RemoteAutofocus> createState() => _RemoteAutofocusState();
+}
+
+class _RemoteAutofocusState extends State<_RemoteAutofocus> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Focus.of(context, createDependency: false).requestFocus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _FailureDetailsSheet extends StatelessWidget {
@@ -303,11 +383,8 @@ class _FailureDetailsSheet extends StatelessWidget {
     return Scaffold(
       title: context.appLocalizations.errorDetails,
       body: SelectionArea(
-        child: PrismListView(
-          padding: context.listInsets.page().copyWith(
-            top: context.sectionsTopPadding,
-            bottom: 20 + context.bottomInset,
-          ),
+        child: SectionsView.builder(
+          bottom: 20,
           itemCount: groups.length,
           itemBuilder: (_, index) {
             final MapEntry(key: message, value: labels) = groups[index];

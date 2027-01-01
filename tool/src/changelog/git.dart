@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:fl_clash/common/release_version.dart';
+
 import 'models.dart';
 
 final _tagPattern = RegExp(
@@ -125,9 +127,15 @@ class Git {
     return tags;
   }
 
-  List<VersionTag> stableTags({String revision = 'HEAD'}) => versionTags(
-    revision: revision,
-  ).where((tag) => !tag.isPrerelease).toList();
+  /// The `vX.Y.Z` tags, newest first; `backup-pre-squash-*` and other
+  /// bookkeeping tags are no versions.
+  List<ReleaseVersion> stableTags({String revision = 'HEAD'}) => [
+    for (final tag in _run(['tag', '--merged', revision]).split('\n'))
+      if (tag.startsWith('v'))
+        if (ReleaseVersion.tryParse(tag) case final version?
+            when version.isPublished && !version.isPrerelease)
+          version,
+  ]..sort((a, b) => b.compareTo(a));
 
   List<VersionTag> forkTags({String revision = 'HEAD'}) => versionTags(
     revision: revision,
@@ -156,11 +164,8 @@ class Git {
   bool tagExists(String name) =>
       _run(['tag', '--list', name]).trim().isNotEmpty;
 
-  /// Whether [name] is one of the tags [versionTags] would return.
-  ///
-  /// [tagExists] answers a different question — a tag on another branch exists
-  /// but is not derivable here — so callers comparing against a built changelog
-  /// want this one.
+  /// Whether this branch holds [name]; [tagExists] is also true of a tag on
+  /// another one, from which no version is derived here.
   bool tagIsReachable(String name, {String revision = 'HEAD'}) =>
       _run(['tag', '--merged', revision, '--list', name]).trim().isNotEmpty;
 

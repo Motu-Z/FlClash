@@ -5,32 +5,28 @@ import 'connection_rows.dart';
 import 'tracker_info_item.dart';
 
 /// A connection's row in [rows], built again only when its details change.
-Widget Function(String id) trackerInfoRows(
+Widget Function(int id) trackerInfoRows(
   ConnectionRows rows, {
   required String detailTitle,
-  ValueChanged<TrackerInfo>? onClose,
 }) =>
     (id) => _TrackerInfoRow(
       rows: rows,
       id: id,
       details: rows.detailsOf(id),
       detailTitle: detailTitle,
-      onClose: onClose,
     );
 
 class _TrackerInfoRow extends StatefulWidget {
   final ConnectionRows rows;
-  final String id;
+  final int id;
   final TrackerInfo details;
   final String detailTitle;
-  final ValueChanged<TrackerInfo>? onClose;
 
   const _TrackerInfoRow({
     required this.rows,
     required this.id,
     required this.details,
     required this.detailTitle,
-    required this.onClose,
   });
 
   @override
@@ -41,6 +37,18 @@ class _TrackerInfoRowState extends State<_TrackerInfoRow> {
   late var _details = widget.details;
   var _due = false;
   Widget? _built;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.rows.rowBuilt(widget.id);
+  }
+
+  @override
+  void dispose() {
+    widget.rows.rowDropped(widget.id);
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(_TrackerInfoRow oldWidget) {
@@ -73,7 +81,6 @@ class _TrackerInfoRowState extends State<_TrackerInfoRow> {
   Widget build(BuildContext context) => _built ??= TrackerInfoItem(
     key: ValueKey(widget.id),
     trackerInfo: _details,
-    onClose: widget.onClose,
     detailTitle: widget.detailTitle,
     latest: () => widget.rows.heldInfoOf(widget.id) ?? _details,
     traffic: widget.rows.traffic,

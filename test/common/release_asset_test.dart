@@ -76,26 +76,18 @@ void main() {
         setup('v0.9.5-pre.1'),
         'FlClash-0.9.5-pre.1-windows-amd64-setup.exe',
       );
-      expect(
-        setup('v0.9.5-rs.1'),
-        'FlClash-0.9.5-rs.1-windows-amd64-setup.exe',
-      );
     });
 
-    test('names a nightly by line, commit date and short hash', () {
+    test('names a nightly by commit date and short hash', () {
       final date = DateTime.utc(2026, 11, 6, 23, 59);
       const commit = '394f5bb82a524db3838aa441a8a348d038666ad7';
-      final dev = nightlyReleaseVersion(ReleaseLine.dev, '0.9.4', date, commit);
-      final rs = nightlyReleaseVersion(ReleaseLine.rs, '0.9.4', date, commit);
+      final nightly = nightlyReleaseVersion('0.9.4', date, commit);
 
-      expect(dev, '0.9.4-nightly.20261106.394f5bb');
-      expect(rs, '0.9.4-rs.nightly.20261106.394f5bb');
+      expect(nightly, '0.9.4-nightly.20261106.394f5bb');
       expect(
-        name(ReleaseOs.linux, ReleaseArch.amd64, 'AppImage', version: rs),
-        'FlClash-0.9.4-rs.nightly.20261106.394f5bb-linux-amd64.AppImage',
+        name(ReleaseOs.linux, ReleaseArch.amd64, 'AppImage', version: nightly),
+        'FlClash-0.9.4-nightly.20261106.394f5bb-linux-amd64.AppImage',
       );
-      expect(isRsReleaseVersion(dev), isFalse);
-      expect(isRsReleaseVersion(rs), isTrue);
     });
 
     test('refuses a version GitHub would rewrite', () {
@@ -112,28 +104,15 @@ void main() {
   });
 
   test('a tag carrying a path names no release file', () {
-    const asset = (
-      os: ReleaseOs.macos,
-      arch: ReleaseArch.arm64,
-      form: null,
-      extension: 'dmg',
-    );
     for (final tag in ['v1.0.0-a/../../b', 'v1.0.0/..', '../v1.0.0']) {
-      expect(namesReleaseFiles(tag), isFalse, reason: tag);
-      expect(() => updateAssetName(tag, asset), throwsArgumentError);
+      final version = releaseVersionOfTag(tag);
+      expect(() => releaseChecksumsName(version), throwsArgumentError);
     }
   });
 
   test('a rebuild tag keeps its number without a plus', () {
     expect(releaseVersionOfTag('v0.9.4'), '0.9.4');
-    expect(releaseVersionOfTag('v0.9.4-rs.1+2'), '0.9.4-rs.1.2');
-  });
-
-  test('an rs version starts its prerelease with rs', () {
-    expect(isRsReleaseVersion('0.9.4-rs.1.2'), isTrue);
-    expect(isRsReleaseVersion('0.9.4'), isFalse);
-    expect(isRsReleaseVersion('0.9.4-pre.2'), isFalse);
-    expect(isRsReleaseVersion('0.9.4-pre.rs'), isFalse);
+    expect(releaseVersionOfTag('v0.9.4-pre.1+2'), '0.9.4-pre.1.2');
   });
 
   test('the checksum file is named by version', () {
@@ -141,5 +120,29 @@ void main() {
       releaseChecksumsName('0.9.4-pre.2'),
       'FlClash-0.9.4-pre.2-SHA256SUMS',
     );
+  });
+
+  group('releaseChecksum', () {
+    const digest =
+        'ff6a953c0f5c12e6bdc97b49428b565b64c4a62d85e50081823ba297407529b1';
+
+    test('reads the entry sha256sum wrote for a file', () {
+      final sums =
+          '$digest  FlClash-0.9.5-android-arm64.apk\n'
+          '${'0' * 64}  FlClash-0.9.5-windows-amd64-setup.exe\n';
+
+      expect(releaseChecksum(sums, 'FlClash-0.9.5-android-arm64.apk'), digest);
+    });
+
+    test('accepts the binary marker, upper case and CRLF', () {
+      final sums = '${digest.toUpperCase()} *FlClash.apk\r\n';
+
+      expect(releaseChecksum(sums, 'FlClash.apk'), digest);
+    });
+
+    test('answers null for a file the listing does not name', () {
+      expect(releaseChecksum('$digest  other.apk\n', 'FlClash.apk'), isNull);
+      expect(releaseChecksum('not a listing', 'FlClash.apk'), isNull);
+    });
   });
 }

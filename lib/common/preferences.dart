@@ -2,18 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fl_clash/common/boot_record.dart';
-import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/common/system_dns.dart';
+import 'package:fl_clash/common/constant.dart';
+import 'package:fl_clash/common/future.dart';
+import 'package:fl_clash/common/print.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 class Preferences {
   static Preferences? _instance;
   var _store = ResolveOnce(_open);
-
-  Future<bool> get isInit async => await _store.value != null;
 
   Preferences._internal();
 
@@ -36,125 +35,30 @@ class Preferences {
     return _instance!;
   }
 
-  Future<int> getVersion() async {
+  /// The settings as an app from before the host kept them left them. Only
+  /// `services/host` reads them, and they stay for a return to that app.
+  static const _hostedKeys = [
+    'config',
+    'clash_config',
+    'host_credential',
+    'version',
+    'upgradeVersion',
+  ];
+
+  /// Null where they cannot be read, which is not the same as none.
+  Future<Map<String, Object?>?> hosted() async {
     final preferences = await _store.value;
-    return preferences?.getInt('version') ?? 0;
+    if (preferences == null) return null;
+    return {for (final key in _hostedKeys) key: ?preferences.get(key)};
   }
 
-  Future<void> setVersion(int version) async {
+  Future<void> clearHosted() async {
     final preferences = await _store.value;
-    await preferences?.setInt('version', version);
-  }
-
-  Future<int> getUpgradeVersion() async {
-    final preferences = await _store.value;
-    return preferences?.getInt('upgradeVersion') ?? 0;
-  }
-
-  Future<void> setUpgradeVersion(int version) async {
-    final preferences = await _store.value;
-    await preferences?.setInt('upgradeVersion', version);
-  }
-
-  Future<void> saveShareState(SharedState shareState) async {
-    final preferences = await _store.value;
-    await preferences?.setString('sharedState', json.encode(shareState));
-  }
-
-  /// The md5 of the config.yaml the Core last accepted, which is also what
-  /// the Android service applies when it starts without Flutter.
-  Future<String?> getAppliedConfigMd5() async {
-    final preferences = await _store.value;
-    return preferences?.getString(appliedConfigMd5Key);
-  }
-
-  Future<void> saveAppliedConfigMd5(String? md5) async {
-    final preferences = await _store.value;
-    if (md5 == null) {
-      await preferences?.remove(appliedConfigMd5Key);
-    } else {
-      await preferences?.setString(appliedConfigMd5Key, md5);
-    }
-  }
-
-  Future<Map<String, Object?>?> getConfigMap() async {
-    try {
-      final preferences = await _store.value;
-      final configString = preferences?.getString(configKey);
-      if (configString == null) return null;
-      final Map<String, Object?>? configMap = json.decode(configString);
-      return configMap;
-    } catch (e) {
-      commonPrint.log(
-        'getConfigMap error ${e.toString()}',
-        logLevel: LogLevel.warning,
-      );
-      return null;
-    }
-  }
-
-  Future<Map<String, Object?>?> getClashConfigMap() async {
-    try {
-      final preferences = await _store.value;
-      final clashConfigString = preferences?.getString(clashConfigKey);
-      if (clashConfigString == null) return null;
-      return json.decode(clashConfigString);
-    } catch (e) {
-      commonPrint.log(
-        'getClashConfigMap error ${e.toString()}',
-        logLevel: LogLevel.warning,
-      );
-      return null;
-    }
-  }
-
-  Future<void> clearClashConfig() async {
-    try {
-      final preferences = await _store.value;
-      await preferences?.remove(clashConfigKey);
-      return;
-    } catch (e) {
-      commonPrint.log(
-        'clearClashConfig error ${e.toString()}',
-        logLevel: LogLevel.warning,
-      );
-      return;
-    }
-  }
-
-  Future<Config?> getConfig() async {
-    final configMap = await getConfigMap();
-    if (configMap == null) {
-      return null;
-    }
-    return Config.fromJson(configMap);
-  }
-
-  Future<bool> saveConfig(Config config) async {
-    final preferences = await _store.value;
-    return preferences?.setString(configKey, json.encode(config)) ?? false;
-  }
-
-  Future<SystemDnsRecord?> getSystemDnsRecord() async {
-    try {
-      final sharedPreferencesIns = await _store.value;
-      final raw = sharedPreferencesIns?.getString(systemDnsRecordKey);
-      if (raw == null) {
-        return null;
+    for (final key in _hostedKeys) {
+      if (await preferences?.remove(key) != true) {
+        throw StateError('$key could not be cleared');
       }
-      return SystemDnsRecord.fromJson(json.decode(raw));
-    } catch (e) {
-      commonPrint.log(
-        'getSystemDnsRecord error ${e.toString()}',
-        logLevel: LogLevel.warning,
-      );
-      return null;
     }
-  }
-
-  Future<void> clearSystemDnsRecord() async {
-    final sharedPreferencesIns = await _store.value;
-    await sharedPreferencesIns?.remove(systemDnsRecordKey);
   }
 
   Future<BootRecord?> getBootRecord() async {
@@ -198,9 +102,14 @@ class Preferences {
     await sharedPreferencesIns?.setStringList(windowsAppProxyPathsKey, paths);
   }
 
+  /// Also clears a store that cannot be read.
   Future<void> clearPreferences() async {
-    final sharedPreferencesIns = await _store.value;
-    await sharedPreferencesIns?.clear();
+    final opened = await _store.value;
+    final clear =
+        opened?.clear ?? SharedPreferencesStorePlatform.instance.clear;
+    if (!await clear()) {
+      throw StateError('The settings could not be cleared');
+    }
   }
 }
 

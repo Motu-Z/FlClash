@@ -1,18 +1,18 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/common/mitm_module.dart';
-import 'package:fl_clash/core/controller.dart';
-import 'package:fl_clash/core/interface.dart';
-import 'package:fl_clash/database/database.dart';
+import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
+import 'package:fl_clash/host/app_host.dart';
+import 'package:fl_clash/host/run.dart' show OutboundRef, ProfilePreview;
+import 'package:fl_clash/host/state_queries.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/config/mitm_modules.dart';
+import 'package:fl_clash/widgets/widgets.dart' show ContextMenuRegion, ListItem;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,12 +21,21 @@ import 'package:prism_ui/checkbox.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/list.dart';
+import 'package:prism_ui/list_row.dart';
 import 'package:prism_ui/loading.dart';
 import 'package:prism_ui/switch.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../helpers/core_mocks.dart';
+import '../helpers/host.dart';
+import '../helpers/module_reads.dart';
+import '../helpers/page_menu.dart';
+import '../helpers/selection_sheet.dart';
 import '../helpers/test_app.dart';
+import '../helpers/test_profiles.dart';
 
-const _module = r'''
+const _module =
+    r'''
 #!name=Sample
 #!desc=Rewrites samples
 #!arguments=Toggle:true
@@ -39,22 +48,73 @@ bad line
 skip-proxy = example.com
 hijack-dns = 8.8.8.8:53
 [Script]
-Sample = type=http-response,pattern=^https://example\.com/b,script-path=https://example.com/sample.js
-cron "0 8 * * *" script-path=https://example.com/daily.js, tag=Daily
-''';
+'''
+    '$_adsScript\n$_dailyScript\n';
 
-const _resources = {
-  'https://example.com/sample.js': 'sample.js',
-  'https://example.com/daily.js': 'daily.js',
-};
+const _adsScript =
+    r'Sample = type=http-response,pattern=^https://example\.com/b,script-path=https://example.com/sample.js';
+const _dailyScript =
+    'cron "0 8 * * *" script-path=https://example.com/daily.js, tag=Daily';
 
-class _MockCoreHandlerInterface extends Mock implements CoreHandlerInterface {}
+JsonMap _read({Map<String, List<JsonMap>> views = const {}}) => moduleRead(
+  meta: const {'name': 'Sample', 'desc': 'Rewrites samples'},
+  arguments: const [
+    {
+      'name': 'Toggle',
+      'kind': {'type': 'switch'},
+      'number': false,
+      'default': 'true',
+      'line': 3,
+    },
+  ],
+  resources: [
+    scriptResource('https://example.com/sample.js', 13),
+    scriptResource('https://example.com/daily.js', 14),
+  ],
+  declaredScripts: const [13, 14],
+  asksConsent: true,
+  issues: {
+    'url-rewrite': [lineIssue(8, 'unknown type')],
+  },
+  views: {
+    'hostname': [
+      lineEntry(
+        5,
+        const MitmLineView.hosts(
+          entries: [MitmHostEntry(host: '*.example.com')],
+        ),
+      ),
+    ],
+    'url-rewrite': [
+      lineEntry(
+        7,
+        const MitmLineView.urlRewrite(
+          pattern: r'^https://example\.com/a',
+          action: 'reject',
+        ),
+      ),
+    ],
+    ...views,
+  },
+  network: const {
+    'bypassDomain': {
+      'replace': true,
+      'before': ['example.com'],
+      'after': <String>[],
+    },
+    'lines': [10],
+  },
+  ignored: const [
+    {'line': 11, 'text': 'hijack-dns = 8.8.8.8:53', 'reason': 'setting'},
+  ],
+);
 
 /// Every update and new value brings what the module was never agreed to.
 class _TurningOff extends MitmModulesAction {
   MitmModule _off(MitmModule module) {
     final off = module.copyWith(enabled: false, accepted: null, scripts: 1);
-    putModule(off);
+    final modules = ref.read(mitmModulesProvider.notifier);
+    unawaited(modules.change(off, previous: module));
     return off;
   }
 
@@ -68,6 +128,77 @@ class _TurningOff extends MitmModulesAction {
   ) async => _off(module.copyWith(arguments: arguments));
 }
 
+class _PendingTurningOff extends _TurningOff {
+  _PendingTurningOff(this.gate);
+
+  final Completer<void> gate;
+
+  @override
+  Future<MitmModule> updateModule(MitmModule module) async {
+    await gate.future;
+    return super.updateModule(module);
+  }
+}
+
+class _RecordingSetupAction extends SetupAction {
+  int applies = 0;
+
+  @override
+  void applyProfileLater() {
+    applies++;
+  }
+}
+
+class _AppProxies extends CustomProxies {
+  _AppProxies(this.initial);
+
+  final List<CustomProxy> initial;
+
+  @override
+  Stream<List<CustomProxy>> build() => Stream.value(initial);
+}
+
+class _ProfileRules extends ProfileRules {
+  _ProfileRules(this.initial);
+
+  final List<Rule> initial;
+
+  @override
+  Stream<List<Rule>> build(int profileId) => Stream.value(initial);
+}
+
+class _Groups extends ProxyGroups {
+  _Groups(this.initial);
+
+  final List<ProxyGroup> initial;
+
+  @override
+  Stream<List<ProxyGroup>> build(int profileId) => Stream.value(initial);
+}
+
+class _DeletingModule extends MitmModulesAction {
+  final deleted = <int>[];
+
+  @override
+  Future<void> deleteModule(MitmModule module) async {
+    deleted.add(module.id);
+  }
+}
+
+/// Records the URL a module is moved to instead of downloading it.
+class _ChangingUrl extends MitmModulesAction {
+  final changed = <String>[];
+
+  @override
+  Future<MitmModule> changeUrl(MitmModule module, String url, String _) async {
+    changed.add(url);
+    final moved = module.copyWith(url: url);
+    final modules = ref.read(mitmModulesProvider.notifier);
+    await modules.reread(moved, previous: module);
+    return moved;
+  }
+}
+
 /// Takes new values without reading the module file, which a widget test
 /// cannot reach.
 class _SavingArguments extends MitmModulesAction {
@@ -77,7 +208,7 @@ class _SavingArguments extends MitmModulesAction {
     Map<String, String> arguments,
   ) async {
     final changed = module.copyWith(arguments: arguments);
-    putModule(changed);
+    await ref.read(mitmModulesProvider.notifier).changeShown(changed);
     return changed;
   }
 }
@@ -103,53 +234,39 @@ final _local = MitmModule(
 );
 
 void main() {
-  late Database testDatabase;
   late ProviderContainer container;
 
-  setUp(() {
-    testDatabase = Database(NativeDatabase.memory());
-    database = testDatabase;
-  });
-
-  tearDown(() => testDatabase.close());
-
-  Future<List<MitmModule>> stored() => database.mitmModulesDao.query().get();
+  Future<List<MitmModule>> stored() => host.client.mitmModules();
 
   Future<void> pump(
     WidgetTester tester,
     Widget child, {
     CoreController? core,
     MitmModulesAction Function()? action,
-    MitmModuleContent? remoteContent,
-    Future<MitmModuleContent?> Function()? localContent,
-    Map<MitmList, Map<String, String>> issues = const {
-      MitmList.urlRewrite: {'bad line': 'unknown type'},
-    },
-    Map<MitmList, Map<String, MitmLineView>> views = const {},
+    MitmModuleDetails? remoteContent,
+    Future<MitmModuleDetails?> Function()? localContent,
+    Map<String, MitmModuleStatus> statuses = const {},
+    List<MitmModule>? modules,
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = const Size(1000, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await database.mitmModulesDao.putAll([
-      _remote.toCompanion(),
-      _local.toCompanion(),
-    ]);
-    final content =
-        remoteContent ?? parseMitmModule(_module, resources: _resources);
+    await widgetStore.putModules(modules ?? [_remote, _local]);
+    final content = remoteContent ?? moduleDetails(_module, _read());
     container = ProviderContainer(
       overrides: [
+        ...overrides,
         if (core != null) coreHandlerProvider.overrideWithValue(core),
         if (action != null) mitmModulesActionProvider.overrideWith(action),
+        mitmModuleStatusProvider.overrideWith((ref) async => statuses),
         mitmModuleContentProvider(
           _remote.id,
-        ).overrideWith((ref) async => content),
+        ).overrideWithBuild((ref, _) async => content),
         mitmModuleContentProvider(
           _local.id,
-        ).overrideWith((ref) => localContent?.call() ?? Future.value()),
-        mitmModuleDetailsProvider(_remote.id).overrideWith(
-          (ref) async => (content: content, issues: issues, views: views),
-        ),
+        ).overrideWithBuild((ref, _) => localContent?.call() ?? Future.value()),
       ],
     );
     addTearDown(container.dispose);
@@ -166,11 +283,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the list shows each module and turns one off', (tester) async {
+  hostWidgets('the list shows each module and turns one off', (tester) async {
     await pump(tester, const MitmModulesView());
 
     expect(find.text('Sample'), findsOneWidget);
-    expect(find.text(currentAppLocalizations.remote), findsOneWidget);
+    expect(find.text('Rewrites samples'), findsOneWidget);
     expect(find.text('Mine'), findsOneWidget);
     expect(find.text(currentAppLocalizations.local), findsOneWidget);
 
@@ -182,11 +299,49 @@ void main() {
     expect(modules.last.enabled, isFalse);
   });
 
-  testWidgets('a module with scripts asks before it turns on', (tester) async {
+  for (final (label, content, expected) in [
+    (
+      'why its read failed',
+      () => Future<MitmModuleDetails?>.error(StateError('busy')),
+      () => currentAppLocalizations.mitmModuleReadFailed('Bad state: busy'),
+    ),
+    (
+      'that its file is missing',
+      () => Future<MitmModuleDetails?>.value(),
+      () => currentAppLocalizations.mitmModuleFileMissing,
+    ),
+  ]) {
+    hostWidgets('a module that is on says $label', (tester) async {
+      await pump(
+        tester,
+        const MitmModulesView(),
+        modules: [_local.copyWith(enabled: true, accepted: true)],
+        localContent: content,
+      );
+      expect(find.text(expected()), findsNothing);
+      expect(find.text(currentAppLocalizations.local), findsOneWidget);
+
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+      await tester.pumpAndSettle();
+
+      expect(find.text(expected()), findsOneWidget);
+      expect(find.text(currentAppLocalizations.local), findsNothing);
+
+      await container
+          .read(mitmModulesProvider.notifier)
+          .changeShown(_local.copyWith(enabled: false, accepted: true));
+      await tester.pumpAndSettle();
+
+      expect(find.text(expected()), findsNothing);
+    });
+  }
+
+  hostWidgets('a module with scripts asks before it turns on', (tester) async {
     await pump(
       tester,
       const MitmModulesView(),
-      localContent: () async => MitmModuleContent(),
+      localContent: () async =>
+          moduleDetails('', moduleRead(declaredScripts: const [1])),
     );
 
     await tester.tap(find.byType(Switch).last);
@@ -208,11 +363,11 @@ void main() {
     expect((await stored()).last.accepted, isTrue);
   });
 
-  testWidgets('turning on asks by what the file asks now', (tester) async {
+  hostWidgets('turning on asks by what the file asks now', (tester) async {
     await pump(tester, const MitmModulesView());
-    container
-        .read(mitmModulesActionProvider.notifier)
-        .putModule(_remote.copyWith(enabled: false));
+    await container
+        .read(mitmModulesProvider.notifier)
+        .changeShown(_remote.copyWith(enabled: false));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byType(Switch).first);
@@ -231,18 +386,74 @@ void main() {
     final ads = (await stored()).first;
     expect(ads.enabled, isTrue);
     expect(ads.accepted, isTrue);
-    expect(ads.asksConsent, isTrue);
+    expect((ads.asksConsent, ads.scripts), (false, 0));
+  });
+
+  hostWidgets('a pure script in the file asks even when the row says zero', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      const MitmModulesView(),
+      modules: [_local.copyWith(scripts: 0)],
+      localContent: () async =>
+          moduleDetails('', moduleRead(declaredScripts: const [1])),
+    );
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(currentAppLocalizations.mitmScriptRiskTitle),
+      findsOneWidget,
+    );
+    expect((await stored()).single.enabled, isFalse);
+  });
+
+  hostWidgets('F2168 a safe local module can turn on after migration', (
+    tester,
+  ) async {
+    final off = _local.copyWith(scripts: 0, asksConsent: true, accepted: false);
+    await pump(
+      tester,
+      const MitmModulesView(),
+      modules: [off],
+      localContent: () async => moduleDetails('safe', moduleRead()),
+    );
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    final saved = (await stored()).single;
+    expect((saved.enabled, saved.accepted), (true, false));
+  });
+
+  hostWidgets('turning on names the scripts the file declares now', (
+    tester,
+  ) async {
+    await pump(tester, const MitmModulesView());
+    await container
+        .read(mitmModulesProvider.notifier)
+        .changeShown(_remote.copyWith(enabled: false, scripts: 0));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+
+    final risk = find.textContaining(
+      currentAppLocalizations.mitmScriptRisk,
+      findRichText: true,
+    );
+    expect(risk, findsOneWidget);
+    Navigator.of(tester.element(risk)).pop();
+    await tester.pumpAndSettle();
   });
 
   for (final (reason, content) in [
     ('is gone', () async => null),
-    ('does not parse', () => Future<MitmModuleContent?>.error(Exception())),
+    ('does not parse', () => Future<MitmModuleDetails?>.error(Exception())),
   ]) {
-    testWidgets('turning on asks when the module file $reason', (tester) async {
+    hostWidgets('turning on asks when the module file $reason', (tester) async {
       await pump(tester, const MitmModulesView(), localContent: content);
-      container
-          .read(mitmModulesActionProvider.notifier)
-          .putModule(_local.copyWith(scripts: 0, accepted: null));
+      await container
+          .read(mitmModulesProvider.notifier)
+          .changeShown(_local.copyWith(scripts: 0, accepted: null));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byType(Switch).last);
@@ -277,20 +488,56 @@ void main() {
       expect(container.read(mitmModulesToAgreeProvider), isEmpty);
     }
 
-    testWidgets('asks at once after a manual update', (tester) async {
+    hostWidgets('asks at once after a manual update', (tester) async {
       await pump(
         tester,
         MitmModuleView(id: _remote.id),
         action: _TurningOff.new,
       );
 
+      await openPageMenu(tester);
       await tester.tap(find.text(currentAppLocalizations.update));
       await tester.pumpAndSettle();
 
       await expectAsked(tester);
     });
 
-    testWidgets('asks at once after a new value', (tester) async {
+    hostWidgets('skips asking without throwing if unmounted mid-update', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      final visible = ValueNotifier(true);
+      addTearDown(visible.dispose);
+      await pump(
+        tester,
+        ValueListenableBuilder<bool>(
+          valueListenable: visible,
+          builder: (_, shown, _) =>
+              shown ? MitmModuleView(id: _remote.id) : const SizedBox(),
+        ),
+        action: () => _PendingTurningOff(gate),
+      );
+
+      await openPageMenu(tester);
+      await tester.tap(find.text(currentAppLocalizations.update));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      visible.value = false;
+      await tester.pump();
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.text(currentAppLocalizations.mitmModuleRiskTitle),
+        findsNothing,
+      );
+      expect((await stored()).first.enabled, isFalse);
+    });
+
+    hostWidgets('asks at once after a new value', (tester) async {
       await pump(
         tester,
         MitmModuleView(id: _remote.id),
@@ -303,11 +550,11 @@ void main() {
       await expectAsked(tester);
     });
 
-    testWidgets('waits on the list until the user declines', (tester) async {
+    hostWidgets('waits on the list until the user declines', (tester) async {
       await pump(tester, const MitmModulesView());
-      container
-          .read(mitmModulesActionProvider.notifier)
-          .putModule(_remote.copyWith(enabled: false, scripts: 1));
+      await container
+          .read(mitmModulesProvider.notifier)
+          .changeShown(_remote.copyWith(enabled: false, scripts: 1));
       await tester.pumpAndSettle();
       expect(container.read(mitmModulesToAgreeProvider), hasLength(1));
 
@@ -322,18 +569,15 @@ void main() {
     });
   });
 
-  testWidgets('the details show what the module adds and leaves out', (
+  hostWidgets('the details show what the module adds and leaves out', (
     tester,
   ) async {
     await pump(tester, MitmModuleView(id: _remote.id));
 
     expect(find.text('Rewrites samples'), findsOneWidget);
     expect(find.text('Toggle'), findsOneWidget);
-    expect(find.text(MitmList.hostname.label), findsOneWidget);
-    expect(
-      find.text(currentAppLocalizations.invalidOfCount(1, 2)),
-      findsOneWidget,
-    );
+    expect(find.text(currentAppLocalizations.httpsDecryption), findsOneWidget);
+    expect(find.text(currentAppLocalizations.invalidCount(1)), findsOneWidget);
 
     await tester.tap(find.text(currentAppLocalizations.mitmIgnoredLines));
     await tester.pumpAndSettle();
@@ -342,7 +586,197 @@ void main() {
     expect(find.text(currentAppLocalizations.mitmSkipSetting), findsOneWidget);
   });
 
-  testWidgets('the details list the network settings it changes', (
+  group('the exits a module names', () {
+    MitmModuleDetails naming(List<String> policies) => moduleDetails(
+      '',
+      moduleRead(
+        rules: [
+          for (final (index, policy) in policies.indexed)
+            moduleRule(index + 1, 'DOMAIN,a.example', policy, builtin: false),
+        ],
+      ),
+    );
+
+    Future<void> pumpExits(
+      WidgetTester tester, {
+      Map<String, String> targets = const {},
+      _RecordingSetupAction? setup,
+    }) async {
+      final profile = Profile.normal().copyWith(exitTargets: targets);
+      await pump(
+        tester,
+        MitmModuleView(id: _remote.id),
+        remoteContent: naming(['Media', 'AI']),
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          sourcePreviewProvider(profile.id).overrideWithValue(
+            const AsyncData(
+              ProfilePreview(
+                proxies: [OutboundRef(name: 'HK', type: 'ss')],
+                proxyGroups: [OutboundRef(name: 'Final', type: 'select')],
+              ),
+            ),
+          ),
+          profileMatchTargetProvider(
+            profile.id,
+          ).overrideWithValue(const AsyncData('Final')),
+          if (setup != null) setupActionProvider.overrideWith(() => setup),
+        ],
+      );
+    }
+
+    Finder inRow(String exit, String text) => find.descendant(
+      of: find
+          .ancestor(
+            of: find.text(exit),
+            matching: find.byType(ListItem<dynamic>),
+          )
+          .first,
+      matching: find.text(text),
+    );
+
+    hostWidgets('are picked for the current profile, which is applied', (
+      tester,
+    ) async {
+      final l10n = currentAppLocalizations;
+      final setup = _RecordingSetupAction();
+      await pumpExits(tester, setup: setup);
+
+      expect(find.text(l10n.outboundExit), findsOneWidget);
+      final profile = container.read(profilesProvider).single;
+      expect(
+        find.text(l10n.currentProfileOnly(profile.realLabel)),
+        findsOneWidget,
+      );
+      expect(inRow('Media', l10n.exitDefault), findsOneWidget);
+      expect(inRow('Media', 'Final'), findsNothing);
+      expect(setup.applies, 0);
+
+      await tester.tap(find.text('Media'));
+      await tester.pumpAndSettle();
+      await pickInSection(tester, l10n.proxies, 'HK');
+
+      expect(container.read(profilesProvider).single.exitTargets, {
+        'Media': 'HK',
+      });
+      expect(inRow('Media', 'HK'), findsOneWidget);
+      expect(inRow('AI', l10n.exitDefault), findsOneWidget);
+      expect(setup.applies, 1);
+    });
+
+    hostWidgets('mark only the value red once the picked one is gone', (
+      tester,
+    ) async {
+      final l10n = currentAppLocalizations;
+      await pumpExits(tester, targets: {'Media': 'Gone'});
+
+      Color? colorOf(Finder text) => tester.widget<Text>(text).style?.color;
+      final gone = inRow('Media', 'Gone');
+      final error = tester.element(gone).colorScheme.error;
+      expect(colorOf(gone), error);
+      expect(colorOf(inRow('AI', l10n.exitDefault)), isNot(error));
+      expect(inRow('Media', 'Final'), findsNothing);
+    });
+
+    hostWidgets('of a custom profile take only the app proxies its groups '
+        'name', (tester) async {
+      final l10n = currentAppLocalizations;
+      final profile = Profile.custom(
+        label: 'mine',
+      ).copyWith(exitTargets: {'AI': 'Loose'});
+      const groups = [
+        ProxyGroup(
+          id: 1,
+          name: 'Final',
+          type: GroupType.Selector,
+          proxies: ['Used'],
+        ),
+      ];
+      await pump(
+        tester,
+        MitmModuleView(id: _remote.id),
+        remoteContent: naming(['Loose', 'AI']),
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          proxyGroupsProvider.overrideWith2((_) => _Groups(groups)),
+          profileRulesProvider.overrideWith2(
+            (_) => _ProfileRules([Rule.parse('MATCH,Final', id: 1)]),
+          ),
+          customProxiesProvider.overrideWith(
+            () => _AppProxies(const [
+              CustomProxy(id: 1, definition: {'name': 'Used', 'type': 'ss'}),
+              CustomProxy(id: 2, definition: {'name': 'Loose', 'type': 'ss'}),
+            ]),
+          ),
+          customProfileDataProvider(profile.id).overrideWithValue(
+            const CustomProfileData(
+              proxyGroups: groups,
+              proxies: {'Used', 'Loose'},
+              ruleTargets: {'DIRECT', 'Final'},
+            ),
+          ),
+        ],
+      );
+
+      final stale = inRow('AI', 'Loose');
+      expect(
+        tester.widget<Text>(stale).style?.color,
+        tester.element(stale).colorScheme.error,
+      );
+
+      await tester.tap(find.text('Loose').first);
+      await tester.pumpAndSettle();
+      const option = inSelectionSheet;
+      await openSection(tester, l10n.proxies);
+      expect(option('Used'), findsOneWidget);
+      expect(option('Loose'), findsOneWidget, reason: 'only the sheet title');
+      expect(
+        find.descendant(
+          of: find
+              .ancestor(
+                of: option(l10n.exitDefault),
+                matching: find.byType(ListRow),
+              )
+              .first,
+          matching: find.text('Final'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    hostWidgets('wait for a profile to be selected', (tester) async {
+      await pump(
+        tester,
+        MitmModuleView(id: _remote.id),
+        remoteContent: naming(['Media']),
+      );
+
+      expect(
+        find.text(currentAppLocalizations.tailnetProxyNoProfile),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Opacity>(
+              find
+                  .ancestor(
+                    of: find.text('Media'),
+                    matching: find.byType(Opacity),
+                  )
+                  .first,
+            )
+            .opacity,
+        0.38,
+      );
+      await tester.tap(find.text('Media'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(SelectionSheet<OutboundPick>), findsNothing);
+    });
+  });
+
+  hostWidgets('the details list the network settings it changes', (
     tester,
   ) async {
     await pump(tester, MitmModuleView(id: _remote.id));
@@ -361,49 +795,86 @@ void main() {
     );
   });
 
-  testWidgets('a cron script runs from its menu and shows what it wrote', (
-    tester,
-  ) async {
-    final core = _MockCoreHandlerInterface();
-    final run = Completer<MitmScriptOutput>();
-    when(() => core.runMitmScript('Daily')).thenAnswer((_) => run.future);
+  hostWidgets('the network settings stay listed when a later module cannot '
+      'be read', (tester) async {
     await pump(
       tester,
       MitmModuleView(id: _remote.id),
-      core: CoreController.scoped(core),
+      modules: [_remote, _local.copyWith(enabled: true, accepted: true)],
+      localContent: () => Future.error(StateError('unreadable')),
+    );
+
+    expect(find.text(currentAppLocalizations.bypassDomain), findsOneWidget);
+  });
+
+  hostWidgets('a cron script runs from its menu and shows what it wrote', (
+    tester,
+  ) async {
+    final mocks = coreMocks();
+    final run = Completer<Object?>();
+    when(
+      () => mocks.api.runMitmScript('Daily', guard: any(named: 'guard')),
+    ).thenAnswer((_) => run.future);
+    await pump(
+      tester,
+      MitmModuleView(id: _remote.id),
+      core: mocks.controller,
+      remoteContent: moduleDetails(
+        _module,
+        _read(
+          views: {
+            'script': [
+              lineEntry(
+                13,
+                const MitmLineView.script(
+                  name: 'Sample',
+                  kind: 'httpResponse',
+                  pattern: r'^https://example\.com/b',
+                ),
+              ),
+              lineEntry(
+                14,
+                const MitmLineView.script(
+                  name: 'Daily',
+                  kind: 'cron',
+                  cronexp: '0 8 * * *',
+                ),
+              ),
+            ],
+          },
+        ),
+      ),
     );
     container.listen(patchClashConfigProvider, (_, _) {});
     container.read(patchClashConfigProvider.notifier).value =
         const PatchClashConfig(mitm: Mitm(enable: true));
 
-    await tester.tap(find.text(MitmList.script.label));
-    await tester.pumpAndSettle();
-    await tester.longPress(find.textContaining('Sample = '));
+    await tester.longPress(find.widgetWithText(ContextMenuRegion, 'Sample'));
     await tester.pumpAndSettle();
     expect(find.text(currentAppLocalizations.mitmRunScript), findsNothing);
     await tester.tap(find.text(currentAppLocalizations.confirm));
     await tester.pumpAndSettle();
 
-    await tester.longPress(find.textContaining('Daily = '));
+    await tester.longPress(find.text('Daily'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(currentAppLocalizations.mitmRunScript));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(ActivityIndicator), findsOneWidget);
-    await tester.longPress(find.textContaining('Daily = '));
+    await tester.longPress(find.text('Daily'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.text(currentAppLocalizations.mitmRunScript), findsNothing);
 
-    run.complete(
-      const MitmScriptOutput(
-        logs: ['checked in'],
-        result: '{"title":"Points","content":"+3"}',
-      ),
-    );
+    run.complete({
+      'logs': ['checked in'],
+      'result': '{"title":"Points","content":"+3"}',
+    });
     await tester.pumpAndSettle();
 
-    verify(() => core.runMitmScript('Daily')).called(1);
+    verify(
+      () => mocks.api.runMitmScript('Daily', guard: any(named: 'guard')),
+    ).called(1);
     expect(find.byType(ActivityIndicator), findsNothing);
     expect(
       find.text('Points\n+3\nchecked in', findRichText: true),
@@ -412,40 +883,56 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('routing rules read like the rule pages and stay read-only', (
+  hostWidgets('routing rules read like the rule pages and stay read-only', (
     tester,
   ) async {
     await pump(
       tester,
       MitmModuleView(id: _remote.id),
-      remoteContent: MitmModuleContent(
-        rules: [
-          'DOMAIN-SUFFIX,ads.example.com,REJECT',
-          'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
-          'DOMAIN,proxied.example.com,PROXY',
-          'PROTOCOL,UDP,REJECT',
-          'RULE-SET,mitm-0123456789ab,REJECT',
-        ],
-        ruleProviders: {
-          'mitm-0123456789ab': {
-            'type': 'http',
-            'url': 'https://example.com/sample.list',
-          },
-        },
+      remoteContent: moduleDetails(
+        '',
+        moduleRead(
+          rules: [
+            moduleRule(1, 'DOMAIN-SUFFIX,ads.example.com', 'REJECT'),
+            moduleRule(2, 'IP-CIDR,10.0.0.0/8', 'DIRECT', noResolve: true),
+            moduleRule(
+              3,
+              'DOMAIN,proxied.example.com',
+              'PROXY',
+              builtin: false,
+            ),
+            moduleRule(4, 'USER-AGENT,httpdns*', 'REJECT'),
+            moduleRule(5, 'RULE-SET,mitm-0123456789ab', 'REJECT'),
+            moduleRule(6, 'SCRIPT,pick', 'PROXY', requiresResolve: true),
+            moduleRule(7, 'URL-REGEX,^https://example.com/x{1,2}', 'REJECT'),
+          ],
+          ruleSets: const [
+            {
+              'name': 'mitm-0123456789ab',
+              'domain': false,
+              'source': {
+                'type': 'url',
+                'url': 'https://example.com/sample.list',
+              },
+            },
+          ],
+        ),
       ),
     );
     final l10n = currentAppLocalizations;
-    expect(find.text(l10n.invalidOfCount(1, 5)), findsOneWidget);
+    expect(find.text(l10n.itemsCount(7)), findsOneWidget);
 
     await tester.tap(find.text(l10n.mitmRoutingRules));
     await tester.pumpAndSettle();
 
-    expect(find.byType(RuleItem), findsNWidgets(4));
+    expect(find.byType(RuleItem), findsNWidgets(6));
     for (final (action, content, target) in [
       (RuleAction.DOMAIN_SUFFIX, 'ads.example.com', 'REJECT'),
       (RuleAction.IP_CIDR, '10.0.0.0/8', 'DIRECT'),
       (RuleAction.DOMAIN, 'proxied.example.com', 'PROXY'),
+      (RuleAction.USER_AGENT, 'httpdns*', 'REJECT'),
       (RuleAction.RULE_SET, 'https://example.com/sample.list', 'REJECT'),
+      (RuleAction.URL_REGEX, '^https://example.com/x{1,2}', 'REJECT'),
     ]) {
       final row = find.ancestor(
         of: find.text(content),
@@ -459,7 +946,7 @@ void main() {
         find.descendant(of: row, matching: find.text(target)),
         findsOneWidget,
       );
-      expect(tester.getSize(row).height, ruleItemHeight);
+      expect(tester.getSize(row).height, 56);
     }
 
     final colorScheme = tester.element(find.byType(RuleItem).first).colorScheme;
@@ -469,8 +956,19 @@ void main() {
     expect(colorOf('DIRECT'), colorScheme.success);
     expect(colorOf('PROXY'), colorScheme.tertiary);
 
-    expect(find.text('PROTOCOL,UDP,REJECT'), findsOneWidget);
-    expect(find.text(l10n.mitmSkipRule), findsOneWidget);
+    const script = 'SCRIPT,pick,PROXY,requires-resolve';
+    expect(
+      tester
+          .widget<DecorationListItem>(
+            find.ancestor(
+              of: find.text(script),
+              matching: find.byType(DecorationListItem),
+            ),
+          )
+          .invalid,
+      isFalse,
+    );
+    expect(find.text(l10n.mitmSkipRule), findsNothing);
 
     expect(find.byType(Checkbox), findsNothing);
     await tester.tap(find.text('ads.example.com'));
@@ -483,62 +981,177 @@ void main() {
     await tester.tap(find.text(l10n.confirm));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('PROTOCOL,UDP,REJECT'));
+    await tester.tap(find.text(script));
     await tester.pumpAndSettle();
-    expect(
-      find.text(
-        'PROTOCOL,UDP,REJECT\n\n${l10n.mitmSkipRule}',
-        findRichText: true,
-      ),
-      findsOneWidget,
-    );
+    expect(find.text(script, findRichText: true), findsNWidgets(2));
   });
 
-  testWidgets('a line the Core reads shows what it matches and what it does', (
+  hostWidgets('a routing rule shows as skipped only with the Core\'s reason', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      MitmModuleView(id: _remote.id),
+      remoteContent: moduleDetails(
+        '',
+        moduleRead(
+          rules: [
+            moduleRule(1, 'DOMAIN-KEYWORD,httpdns', 'REJECT'),
+            moduleRule(2, 'USER-AGENT,Httpsdns*', 'REJECT'),
+            moduleRule(
+              3,
+              r'URL-REGEX,^http:\/\/\[[0-9a-fA-F:]+\](?:\/v?[0-9]+)?\/(?:sign_)?(?:(?:d|ss)[46]?|resolve)\?',
+              'REJECT',
+            ),
+            moduleRule(4, 'USER-AGENT,refused*', 'REJECT'),
+          ],
+        ),
+      ),
+      statuses: {
+        '${_remote.id}': MitmModuleStatus.fromJson({
+          'name': '${_remote.id}',
+          'inForce': true,
+          'refusedRules': [
+            {'line': 4, 'detail': 'the Core says why'},
+          ],
+        }),
+      },
+    );
+    final l10n = currentAppLocalizations;
+    expect(find.text(l10n.invalidCount(1)), findsOneWidget);
+
+    await tester.tap(find.text(l10n.mitmRoutingRules));
+    await tester.pumpAndSettle();
+
+    expect(find.text('DOMAIN-KEYWORD'), findsOneWidget);
+    expect(find.text('DOMAIN_KEYWORD'), findsNothing);
+    expect(find.text(l10n.mitmSkipRule), findsNothing);
+    await tester.tap(find.byTooltip(l10n.tip));
+    await tester.pumpAndSettle();
+    expect(find.text('the Core says why', findRichText: true), findsOneWidget);
+    await tester.tap(find.text(l10n.confirm));
+    await tester.pumpAndSettle();
+    bool invalid(String prefix) => tester
+        .widget<DecorationListItem>(
+          find.ancestor(
+            of: find.textContaining(prefix),
+            matching: find.byType(DecorationListItem),
+          ),
+        )
+        .invalid;
+    expect(invalid('Httpsdns*'), isFalse);
+    expect(invalid('^http:'), isFalse);
+    expect(invalid('refused*'), isTrue);
+  });
+
+  hostWidgets('the routing rules row gives only their count', (tester) async {
+    await pump(
+      tester,
+      MitmModuleView(id: _remote.id),
+      remoteContent: moduleDetails(
+        '',
+        moduleRead(
+          rules: [
+            moduleRule(1, 'DOMAIN-SUFFIX,ads.example.com', 'REJECT'),
+            moduleRule(
+              2,
+              'DOMAIN,a.example.com',
+              'REJECT',
+              extendedMatching: true,
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(find.text(currentAppLocalizations.itemsCount(2)), findsOneWidget);
+  });
+
+  hostWidgets('a line the Core reads shows what it matches and what it does', (
     tester,
   ) async {
     const url = r'^https://example\.com/old https://example.com/new 302';
     const hosts = '*.example.com, -login.example.com:8443, bad host';
     const script = 'Daily = type=cron,cronexp="0 8 * * *",script-path=d.js';
+    const mapLocal =
+        r'^https://example\.com/a data="a.json" header="X-A:1|X-B:2"';
     await pump(
       tester,
       MitmModuleView(id: _remote.id),
-      remoteContent: MitmModuleContent(
-        urlRewrite: [url],
-        hostname: [hosts],
-        script: [script],
-      ),
-      issues: {
-        MitmList.hostname: {hosts: 'unsupported character'},
-      },
-      views: {
-        MitmList.urlRewrite: {
-          url: const MitmLineView.urlRewrite(
-            pattern: r'^https://example\.com/old',
-            action: '302',
-            replacement: 'https://example.com/new',
-          ),
-        },
-        MitmList.hostname: {
-          hosts: const MitmLineView.hosts(
-            entries: [
-              MitmHostEntry(host: '*.example.com'),
-              MitmHostEntry(
-                host: 'login.example.com',
-                port: 8443,
-                exclude: true,
+      remoteContent: moduleDetails(
+        '[URL Rewrite]\n$url\n[MITM]\nhostname = $hosts\n'
+        '[Script]\n$script\n[Map Local]\n$mapLocal\n',
+        moduleRead(
+          issues: {
+            'hostname': [lineIssue(4, 'unsupported character')],
+          },
+          views: {
+            'url-rewrite': [
+              lineEntry(
+                2,
+                const MitmLineView.urlRewrite(
+                  pattern: r'^https://example\.com/old',
+                  action: '302',
+                  replacement: 'https://example.com/new',
+                ),
               ),
             ],
-          ),
-        },
-        MitmList.script: {
-          script: const MitmLineView.script(
-            name: 'Daily',
-            kind: 'cron',
-            cronexp: '0 8 * * *',
-          ),
-        },
-      },
+            'hostname': [
+              lineEntry(
+                4,
+                const MitmLineView.hosts(
+                  entries: [
+                    MitmHostEntry(host: '*.example.com'),
+                    MitmHostEntry(
+                      host: 'login.example.com',
+                      port: 8443,
+                      exclude: true,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            'script': [
+              for (final line in [1, 3, 5])
+                lineEntry(line, const MitmLineView.script(name: '', kind: '')),
+              lineEntry(
+                6,
+                const MitmLineView.script(
+                  name: 'Daily',
+                  kind: 'cron',
+                  path: 'd.js',
+                  cronexp: '0 8 * * *',
+                  requiresBody: true,
+                  timeoutMs: 1500,
+                ),
+              ),
+              lineEntry(
+                7,
+                const MitmLineView.script(
+                  name: 'Pick',
+                  kind: 'dns',
+                  path: 'p.js',
+                ),
+              ),
+            ],
+            'map-local': [
+              lineEntry(
+                8,
+                const MitmLineView.mapLocal(
+                  pattern: r'^https://example\.com/a',
+                  dataType: 'file',
+                  data: 'a.json',
+                  status: 200,
+                  headers: [
+                    MitmHeader(name: 'X-A', value: '1'),
+                    MitmHeader(name: 'X-B', value: '2'),
+                  ],
+                  contentType: 'application/json',
+                ),
+              ),
+            ],
+          },
+        ),
+      ),
     );
     final l10n = currentAppLocalizations;
     Future<void> back() async {
@@ -561,32 +1174,264 @@ void main() {
     await tester.pumpAndSettle();
     await back();
 
-    await tester.tap(find.text(MitmList.hostname.label));
-    await tester.pumpAndSettle();
-    const shown = '*.example.com, -login.example.com:8443';
-    expect(find.text(shown), findsOneWidget);
-    expect(find.text('unsupported character'), findsOneWidget);
-    expect(
-      tester
-          .widget<DecorationListItem>(
-            find.ancestor(
-              of: find.text(shown),
-              matching: find.byType(DecorationListItem),
-            ),
-          )
-          .invalid,
-      isFalse,
-    );
-    await back();
-
-    await tester.tap(find.text(MitmList.script.label));
+    await tester.tap(find.text(l10n.mitmAllScripts));
     await tester.pumpAndSettle();
     expect(find.text('Daily'), findsOneWidget);
     expect(find.text('0 8 * * *'), findsOneWidget);
+    expect(find.text('d.js'), findsOneWidget);
+    expect(find.text('requires-body  timeout 1.5s'), findsOneWidget);
     expect(find.text(l10n.mitmScriptCron), findsOneWidget);
+    expect(find.text(l10n.mitmScriptDns), findsOneWidget);
+    await back();
+
+    await tester.tap(find.text(MitmList.mapLocal.label));
+    await tester.pumpAndSettle();
+    expect(find.text(r'^https://example\.com/a'), findsOneWidget);
+    expect(find.text('a.json'), findsOneWidget);
+    expect(find.text('Content-Type: application/json'), findsOneWidget);
+    expect(find.text('X-A: 1  +1'), findsOneWidget);
   });
 
-  testWidgets('a line opens in full, its issue below it', (tester) async {
+  hostWidgets(
+    'a map local line shows Content-Type once when its headers set it',
+    (tester) async {
+      await pump(
+        tester,
+        MitmModuleView(id: _remote.id),
+        remoteContent: moduleDetails(
+          '[Map Local]\n^https://example\\.com/a data="a.json"\n',
+          moduleRead(
+            views: {
+              'map-local': [
+                lineEntry(
+                  2,
+                  const MitmLineView.mapLocal(
+                    pattern: r'^https://example\.com/a',
+                    dataType: 'file',
+                    data: 'a.json',
+                    headers: [
+                      MitmHeader(
+                        name: 'content-type',
+                        value: 'application/json',
+                      ),
+                      MitmHeader(name: 'X-B', value: '2'),
+                    ],
+                    contentType: 'application/json',
+                  ),
+                ),
+              ],
+            },
+          ),
+        ),
+      );
+      await tester.tap(find.text(MitmList.mapLocal.label));
+      await tester.pumpAndSettle();
+      expect(find.text('Content-Type: application/json'), findsNothing);
+      expect(find.text('content-type: application/json  +1'), findsOneWidget);
+    },
+  );
+
+  hostWidgets(
+    'a map local line puts the Content-Type header first when it is not the first header',
+    (tester) async {
+      await pump(
+        tester,
+        MitmModuleView(id: _remote.id),
+        remoteContent: moduleDetails(
+          '[Map Local]\n^https://example\\.com/a data="a.json"\n',
+          moduleRead(
+            views: {
+              'map-local': [
+                lineEntry(
+                  2,
+                  const MitmLineView.mapLocal(
+                    pattern: r'^https://example\.com/a',
+                    dataType: 'file',
+                    data: 'a.json',
+                    headers: [
+                      MitmHeader(name: 'X-B', value: '2'),
+                      MitmHeader(
+                        name: 'Content-Type',
+                        value: 'application/json',
+                      ),
+                    ],
+                    contentType: 'application/json',
+                  ),
+                ),
+              ],
+            },
+          ),
+        ),
+      );
+      await tester.tap(find.text(MitmList.mapLocal.label));
+      await tester.pumpAndSettle();
+      expect(find.text('Content-Type: application/json'), findsNothing);
+      expect(find.text('Content-Type: application/json  +1'), findsOneWidget);
+    },
+  );
+
+  hostWidgets('a hostname line with no host to show leaves no hostname row', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      MitmModuleView(id: _remote.id),
+      remoteContent: moduleDetails(
+        '[MITM]\nhostname = %APPEND%\n',
+        moduleRead(
+          views: {
+            'hostname': [lineEntry(2, const MitmLineView.hosts(entries: []))],
+          },
+        ),
+      ),
+    );
+
+    expect(find.text(currentAppLocalizations.httpsDecryption), findsNothing);
+    expect(find.text(currentAppLocalizations.itemsCount(0)), findsNothing);
+  });
+
+  hostWidgets('a refusal no item carries stays with its whole line', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      MitmModuleView(id: _remote.id),
+      remoteContent: moduleDetails(
+        '[MITM]\nhostname = a.test, b c\n',
+        moduleRead(
+          issues: {
+            'hostname': [lineIssue(2, '"b c": unsupported')],
+          },
+          views: {
+            'hostname': [
+              lineEntry(
+                2,
+                const MitmLineView.hosts(
+                  entries: [MitmHostEntry(host: 'a.test')],
+                ),
+              ),
+            ],
+          },
+        ),
+      ),
+    );
+    final l10n = currentAppLocalizations;
+
+    expect(find.text(l10n.invalidCount(1)), findsOneWidget);
+    await tester.tap(find.text(l10n.httpsDecryption));
+    await tester.pumpAndSettle();
+    expect(find.text('a.test'), findsOneWidget);
+    expect(find.text('hostname = a.test, b c'), findsOneWidget);
+    expect(find.text('"b c": unsupported'), findsOneWidget);
+  });
+
+  hostWidgets(
+    'the hostname row opens on each host of the module, one to a row',
+    (tester) async {
+      const line =
+          'hostname = *.example.com, -login.example.com:8443, bad host';
+      await pump(
+        tester,
+        MitmModuleView(id: _remote.id),
+        remoteContent: moduleDetails(
+          '[MITM]\n$line\nhostname = %BOTH% x.test\n',
+          moduleRead(
+            issues: {
+              'hostname': [
+                lineIssue(2, '"bad host": unsupported character U+0020'),
+                lineIssue(3, 'unknown prefix'),
+              ],
+            },
+            views: {
+              'hostname': [
+                lineEntry(
+                  2,
+                  const MitmLineView.hosts(
+                    entries: [
+                      MitmHostEntry(host: '*.example.com'),
+                      MitmHostEntry(
+                        host: 'login.example.com',
+                        port: 8443,
+                        exclude: true,
+                      ),
+                      MitmHostEntry(
+                        host: 'bad host',
+                        reason: 'unsupported character U+0020',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            },
+          ),
+        ),
+      );
+      final l10n = currentAppLocalizations;
+      DecorationListItem row(String text) => tester.widget(
+        find.ancestor(
+          of: find.text(text),
+          matching: find.byType(DecorationListItem),
+        ),
+      );
+
+      expect(find.text(l10n.invalidCount(2)), findsOneWidget);
+      expect(find.text('*.example.com'), findsNothing);
+      await tester.tap(find.text(l10n.httpsDecryption));
+      await tester.pumpAndSettle();
+
+      expect(row('*.example.com').invalid, isFalse);
+      expect(row('login.example.com:8443').trailing, isA<Text>());
+      expect(find.text(l10n.mitmExcluded), findsOneWidget);
+      expect(row('bad host').invalid, isTrue);
+      expect(find.text('unsupported character U+0020'), findsOneWidget);
+      expect(row('hostname = %BOTH% x.test').invalid, isTrue);
+
+      await tester.tap(find.text('bad host'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'bad host\n\nunsupported character U+0020',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(l10n.confirm));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  hostWidgets('a long host list builds only the rows in view', (tester) async {
+    await pump(
+      tester,
+      MitmModuleView(id: _remote.id),
+      remoteContent: moduleDetails(
+        '[MITM]\nhostname = many\n',
+        moduleRead(
+          views: {
+            'hostname': [
+              lineEntry(
+                2,
+                MitmLineView.hosts(
+                  entries: [
+                    for (var i = 0; i < 1000; i++)
+                      MitmHostEntry(host: 'h$i.example.com'),
+                  ],
+                ),
+              ),
+            ],
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.text(currentAppLocalizations.httpsDecryption));
+    await tester.pumpAndSettle();
+
+    expect(find.text('h0.example.com'), findsOneWidget);
+    expect(find.text('h999.example.com', skipOffstage: false), findsNothing);
+  });
+
+  hostWidgets('a line opens in full, its issue below it', (tester) async {
     await pump(tester, MitmModuleView(id: _remote.id));
     final l10n = currentAppLocalizations;
 
@@ -604,7 +1449,122 @@ void main() {
     expect(find.text('bad line'), findsOneWidget);
   });
 
-  testWidgets('an argument is saved on the module', (tester) async {
+  hostWidgets('of two lines alike only the one the Core flags shows it', (
+    tester,
+  ) async {
+    const same = r'^https://example\.com/a _ reject';
+    await pump(
+      tester,
+      MitmModuleView(id: _remote.id),
+      remoteContent: moduleDetails(
+        '#!name=Sample\n[URL Rewrite]\n$same\n$same\n',
+        moduleRead(
+          issues: {
+            'url-rewrite': [lineIssue(4, 'unknown type')],
+          },
+          views: {
+            'url-rewrite': [
+              lineEntry(
+                3,
+                const MitmLineView.urlRewrite(
+                  pattern: r'^https://example\.com/a',
+                  action: 'reject',
+                ),
+              ),
+            ],
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.text(MitmList.urlRewrite.label));
+    await tester.pumpAndSettle();
+
+    expect(find.text(r'^https://example\.com/a'), findsOneWidget);
+    expect(find.text(same), findsOneWidget);
+    expect(find.text('unknown type'), findsOneWidget);
+  });
+
+  hostWidgets('a module the Core cannot read says why', (tester) async {
+    await pump(
+      tester,
+      MitmModuleView(id: _local.id),
+      localContent: () => Future.error(
+        const CoreMethodException(code: 'core_unavailable', message: ''),
+      ),
+    );
+
+    final tip = currentAppLocalizations.coreUnavailableTip;
+    expect(find.textContaining(tip), findsOneWidget);
+  });
+
+  hostWidgets('remote files show their state and download again', (
+    tester,
+  ) async {
+    final mocks = coreMocks();
+    await pump(
+      tester,
+      MitmModuleView(id: _remote.id),
+      core: mocks.controller,
+      statuses: {
+        '${_remote.id}': MitmModuleStatus.fromJson({
+          'name': '${_remote.id}',
+          'inForce': true,
+          'resources': [
+            {'url': 'https://example.com/ads.js', 'state': 'ok'},
+            {
+              'url': 'https://example.com/daily.js',
+              'state': 'failed',
+              'error': {'reason': 'http', 'status': 404, 'detail': ''},
+            },
+            {'url': 'https://example.com/more.js', 'state': 'missing'},
+          ],
+        }),
+      },
+    );
+    final l10n = currentAppLocalizations;
+
+    expect(find.text(l10n.mitmFetchHttp(404)), findsOneWidget);
+    expect(find.text(l10n.mitmResourceMissing), findsNothing);
+
+    await tester.tap(find.byTooltip(l10n.mitmResourcesFetch));
+    await tester.pumpAndSettle();
+    expect(widgetStore.given('resources.refetch'), [
+      {'module': _remote.id},
+    ]);
+  });
+
+  hostWidgets('the keyboard neither corrects nor learns a text argument', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      MitmModuleView(id: _remote.id),
+      remoteContent: moduleDetails(
+        _module,
+        moduleRead(
+          arguments: const [
+            {
+              'name': 'Token',
+              'kind': {'type': 'input'},
+              'number': false,
+              'default': '',
+              'line': 3,
+            },
+          ],
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Token'));
+    await tester.pumpAndSettle();
+
+    final input = tester.widget<EditableText>(find.byType(EditableText));
+    expect(input.autocorrect, isFalse);
+    expect(input.enableIMEPersonalizedLearning, isFalse);
+  });
+
+  hostWidgets('an argument is saved on the module', (tester) async {
     await pump(
       tester,
       MitmModuleView(id: _remote.id),
@@ -617,15 +1577,11 @@ void main() {
     expect((await stored()).first.arguments, {'Toggle': 'false'});
   });
 
-  testWidgets('only a local module is edited and takes attachments', (
-    tester,
-  ) async {
+  hostWidgets('only a local module takes attachments', (tester) async {
     await pump(tester, MitmModuleView(id: _local.id));
 
-    expect(find.text(currentAppLocalizations.edit), findsOneWidget);
     expect(find.text(currentAppLocalizations.mitmAttachments), findsOneWidget);
     expect(find.text('own.js'), findsOneWidget);
-    expect(find.text(currentAppLocalizations.update), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(
@@ -636,12 +1592,99 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text(currentAppLocalizations.edit), findsNothing);
     expect(find.text(currentAppLocalizations.mitmAttachments), findsNothing);
-    expect(find.text(currentAppLocalizations.update), findsOneWidget);
   });
 
-  testWidgets('removing an attachment asks first', (tester) async {
+  hostWidgets('a remote module moves to a URL typed for its source', (
+    tester,
+  ) async {
+    final action = _ChangingUrl();
+    await pump(tester, MitmModuleView(id: _remote.id), action: () => action);
+
+    await openPageMenu(tester);
+    await tester.tap(find.text(currentAppLocalizations.mitmEditModuleUrl));
+    await tester.pumpAndSettle();
+    final input = tester.widget<EditableText>(find.byType(EditableText));
+    expect(input.autocorrect, isFalse);
+    expect(input.enableIMEPersonalizedLearning, isFalse);
+    await tester.enterText(
+      find.byType(EditableText),
+      'https://example.com/moved.sgmodule',
+    );
+    await tester.tap(find.text(currentAppLocalizations.submit));
+    await tester.pumpAndSettle();
+
+    expect(action.changed, ['https://example.com/moved.sgmodule']);
+    expect((await stored()).first.url, 'https://example.com/moved.sgmodule');
+  });
+
+  hostWidgets('F2193 a module being updated or moved takes no other source, '
+      'on its page as in the list', (tester) async {
+    await pump(tester, MitmModuleView(id: _remote.id));
+    final keys = container.read(updatingKeysProvider.notifier);
+    final operation = keys.start(_remote.updatingKey);
+    await tester.pump();
+
+    final edit = find.text(currentAppLocalizations.mitmEditModuleUrl);
+    await openPageMenu(tester);
+    await tester.tap(edit);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(EditableText), findsNothing);
+
+    keys.stop(_remote.updatingKey, operation);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
+    await openPageMenu(tester);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(find.byType(EditableText), findsOneWidget);
+  });
+
+  hostWidgets('a URL another module has is turned down', (tester) async {
+    final action = _ChangingUrl();
+    await widgetStore.putModules([
+      MitmModule(
+        id: 3,
+        name: 'Other',
+        url: 'https://example.com/other.sgmodule',
+        lastUpdateTime: DateTime(2026, 10, 24),
+        order: 2,
+      ),
+    ]);
+    await pump(tester, MitmModuleView(id: _remote.id), action: () => action);
+
+    await openPageMenu(tester);
+    await tester.tap(find.text(currentAppLocalizations.mitmEditModuleUrl));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(EditableText),
+      'https://example.com/other.sgmodule',
+    );
+    await tester.tap(find.text(currentAppLocalizations.submit));
+    await tester.pumpAndSettle();
+
+    expect(action.changed, isEmpty);
+    expect((await stored()).first.url, _remote.url);
+  });
+
+  hostWidgets('only a remote module offers its URL in the menu', (
+    tester,
+  ) async {
+    await pump(tester, const MitmModulesView());
+    final edit = find.text(currentAppLocalizations.mitmEditModuleUrl);
+
+    await tester.longPress(find.text('Sample'));
+    await tester.pumpAndSettle();
+    expect(edit, findsOne);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.text('Mine'));
+    await tester.pumpAndSettle();
+    expect(edit, findsNothing);
+  });
+
+  hostWidgets('removing an attachment asks first', (tester) async {
     await pump(tester, MitmModuleView(id: _local.id));
 
     await tester.longPress(find.text('own.js'));
@@ -661,7 +1704,7 @@ void main() {
     expect((await stored()).last.resources, isEmpty);
   });
 
-  testWidgets('an install link resolves to the module it names', (
+  hostWidgets('an install link resolves to the module it names', (
     tester,
   ) async {
     await pump(tester, const MitmModulesView());
@@ -682,12 +1725,43 @@ void main() {
     expect(await stored(), hasLength(2));
   });
 
-  testWidgets('a module can be written from the add menu', (tester) async {
+  hostWidgets('a module can be written from the add menu', (tester) async {
     await pump(tester, const MitmModulesView());
 
     await tester.tap(find.byTooltip(currentAppLocalizations.add));
     await tester.pumpAndSettle();
 
     expect(find.text(currentAppLocalizations.mitmNewModule), findsOneWidget);
+  });
+
+  hostWidgets('deletes a module cleanly if its row unmounts during confirm', (
+    tester,
+  ) async {
+    final action = _DeletingModule();
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    await pump(
+      tester,
+      ValueListenableBuilder<bool>(
+        valueListenable: visible,
+        builder: (_, shown, _) =>
+            shown ? const MitmModulesView() : const SizedBox(),
+      ),
+      action: () => action,
+    );
+    final l10n = currentAppLocalizations;
+
+    await tester.longPress(find.text('Sample'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.delete));
+    await tester.pumpAndSettle();
+
+    visible.value = false;
+    await tester.pump();
+    await tester.tap(find.text(l10n.delete).last);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(action.deleted, [_remote.id]);
   });
 }

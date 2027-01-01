@@ -119,7 +119,7 @@ AppProxyMigrationPlan planAppProxyCustomMigration({
               .putIfAbsent(profileId, () => <int>[])
               .add(rule.id);
           if (knownGlobalPaths.add(key)) {
-            rulesToPutGlobal.add(rule.copyWith(id: nextId(), order: null));
+            rulesToPutGlobal.add(rule.copyWith(id: nextId()));
             migratedCount++;
           } else {
             deduplicatedCount++;

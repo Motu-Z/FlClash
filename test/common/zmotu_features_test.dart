@@ -1,22 +1,27 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:fl_clash/enum/enum.dart';
+import 'package:bridge/bridge.dart' show RunningProcessInfo;
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_models.dart';
 import 'package:fl_clash/views/app_proxy/app_proxy_provider.dart';
-import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/views/config/network.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rust_api/rust_api.dart' show RunningProcessInfo;
-import 'package:yaml/yaml.dart';
 
 import '../helpers/app_paths.dart';
+import '../helpers/test_database_providers.dart';
 import '../helpers/preferences.dart';
+
+class _NoProfiles extends Profiles {
+  @override
+  List<Profile> build() => const [];
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -57,7 +62,12 @@ void main() {
           throw StateError('enumerator temporary failure');
         };
 
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(_NoProfiles.new),
+            globalRulesProvider.overrideWith(() => TestGlobalRules()),
+          ],
+        );
         addTearDown(container.dispose);
         final notifier = container.read(appProxyProvider.notifier);
         notifier.setSearchQuery('chrome');
@@ -74,7 +84,7 @@ void main() {
           RunningProcessInfo(
             pid: 1234,
             name: 'chrome.exe',
-            executablePath: r'C:\Program Files\Google\Chrome\chrome.exe',
+            executablePath: r'C:/Program Files\Google\Chrome\chrome.exe',
           ),
         ]);
         await firstRefresh;
@@ -95,7 +105,7 @@ void main() {
     );
   });
 
-  group('Windows TUN virtual adapter name validation and config output', () {
+  group('Windows TUN virtual adapter name validation', () {
     test('validates empty, length limit, and Windows invalid characters', () {
       final zh = lookupAppLocalizations(const Locale('zh'));
       final en = lookupAppLocalizations(const Locale('en'));
@@ -127,29 +137,6 @@ void main() {
       }
       expect(validateWindowsTunDeviceName('FlClash-ZMotu', zh), isNull);
       expect(validateWindowsTunDeviceName('工作网卡', zh), isNull);
-    });
-
-    test('writes custom tun.device into generated profile config', () async {
-      final result = await makeRealProfileTask(
-        const MakeRealProfileState(
-          profilesPath: '/profiles',
-          profileId: 1,
-          profileType: ProfileType.url,
-          rawConfig: <String, dynamic>{'rules': <String>[]},
-          realPatchConfig: PatchClashConfig(
-            tun: Tun(enable: true, device: 'ZMotuTun'),
-          ),
-          appendSystemDns: false,
-          proxyGroups: [],
-          rules: [],
-          addedRules: [],
-          defaultUA: 'FlClash-Test',
-        ),
-      );
-      final config = loadYaml(result.yaml) as YamlMap;
-      final tun = config['tun'] as YamlMap;
-      expect(tun['enable'], isTrue);
-      expect(tun['device'], 'ZMotuTun');
     });
   });
 

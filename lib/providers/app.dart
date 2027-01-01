@@ -4,66 +4,65 @@ import 'dart:io';
 import 'dart:ui' show Locale;
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/core/core.dart';
+import 'package:fl_clash/core/tunnel/host.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/host/app_update.dart';
+import 'package:fl_clash/host/run.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/plugins/app.dart';
-import 'package:fl_clash/plugins/app_icon.dart';
+import 'package:fl_clash/common/app_icon.dart';
+import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/core.dart';
+import 'package:fl_clash/providers/run.dart';
+import 'package:fl_clash/ui/ui.dart' show KeptScrolls;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:system/system.dart';
+
+export 'package:fl_clash/host/run.dart' show CoreStatus;
 
 part 'generated/app.g.dart';
 
 @Riverpod(keepAlive: true)
-bool safeMode(Ref ref) => safeModeBuild;
+bool isDeveloperBuild(Ref ref) => developerBuild;
 
 @Riverpod(keepAlive: true)
-AppIconSource? packageIconSource(Ref ref) => app ?? DesktopAppIconSource();
+Set<HostFeature> hostFeatures(Ref ref) => system.features;
+
+@Riverpod(keepAlive: true)
+AppIconSource? packageIconSource(Ref ref) => switch (installedApps) {
+  final apps? => AndroidAppIconSource(apps),
+  null => DesktopAppIconSource(),
+};
 
 /// Android: su is there and granted FlClash's last request.
 @Riverpod(keepAlive: true)
 Future<bool> rootAccess(Ref ref) async {
-  if (!system.isAndroid || app == null) {
-    return false;
-  }
-  return app!.hasRootAccess();
+  return await androidCertificates?.hasRootAccess() ?? false;
 }
 
 @Riverpod(keepAlive: true)
-class AuthorizedTunEnable extends _$AuthorizedTunEnable
-    with AutoDisposeNotifierMixin {
+class AppUpdates extends _$AppUpdates with AutoDisposeNotifierMixin {
   @override
-  TunAuthorizationState build() {
-    return TunAuthorizationState.none;
-  }
+  AppUpdate build() => followTopic(
+    ref,
+    appUpdateTopic,
+    usual: AppUpdate.initial,
+    show: (update) => state = update,
+  );
 }
 
 @Riverpod(keepAlive: true)
-class UpdateDownloadState extends _$UpdateDownloadState
-    with AutoDisposeNotifierMixin {
-  @override
-  UpdateDownload? build() => null;
-}
+AppUpdateState appUpdateState(Ref ref) =>
+    ref.watch(appUpdatesProvider.select((update) => update.state));
 
 @Riverpod(keepAlive: true)
 class CoreCapabilitiesState extends _$CoreCapabilitiesState
     with AutoDisposeNotifierMixin {
   @override
   CoreCapabilities build() => const CoreCapabilities.everything();
-}
-
-/// The warnings of the config the Core last set up; they end with the Core.
-@Riverpod(keepAlive: true)
-class CoreStopReason extends _$CoreStopReason with AutoDisposeNotifierMixin {
-  @override
-  String? build() {
-    ref.listen(coreStatusProvider, (_, next) {
-      if (next != CoreStatus.disconnected) {
-        state = null;
-      }
-    });
-    return null;
-  }
 }
 
 @Riverpod(keepAlive: true)
@@ -73,11 +72,19 @@ class Logs extends _$Logs with AutoDisposeNotifierMixin {
     return FixedList(maxLogsLength);
   }
 
-  void add(Log value) {
-    if (!ref.mounted) {
+  void addLogs(Iterable<Log> values) {
+    if (!ref.mounted || values.isEmpty) {
       return;
     }
-    this.value = state.append(value);
+    // The Core may hold its lines back while the app and the host add theirs.
+    if (state.length > 0 &&
+        values.first.dateTime.compareTo(state[state.length - 1].dateTime) < 0) {
+      final logs = [...state.list, ...values];
+      mergeSort(logs, compare: (a, b) => a.dateTime.compareTo(b.dateTime));
+      value = FixedList(maxLogsLength, list: logs);
+      return;
+    }
+    value = state.appendAll(values);
   }
 
   Future<bool> exportLogs() async {
@@ -105,40 +112,25 @@ class Requests extends _$Requests with AutoDisposeNotifierMixin {
     value = change(state);
   }
 
-  void addRequest(TrackerInfo value) => _apply((log) => log.open([value]));
+  void addRequests(Iterable<TrackerInfo> values) =>
+      _apply((log) => log.open(values));
 
-  void updateTraffic(Map<String, RequestTraffic> traffic) =>
+  void updateTraffic(Map<int, RequestTraffic> traffic) =>
       _apply((log) => log.updateTraffic(traffic));
 
-  void close(Iterable<String> ids, {DateTime? at}) =>
-      _apply((log) => log.close(ids, at ?? DateTime.now()));
+  void close(
+    Iterable<int> ids, {
+    DateTime? at,
+    Map<int, ConnectionEnd> ends = const {},
+  }) => _apply((log) => log.close(ids, at ?? DateTime.now(), ends: ends));
 
   void closeAll({DateTime? at}) =>
       _apply((log) => log.closeAll(at ?? DateTime.now()));
 
-  /// False, writing nothing, once a new log has replaced [lineage].
-  bool sync(
-    List<TrackerInfo> open, {
-    required DateTime requestedAt,
-    required Object lineage,
-  }) => _applyWithin(lineage, (log) => log.sync(open, requestedAt));
+  void startOver() => _apply((log) => ConnectionLog(log.closedCapacity));
 
-  bool poll(
-    ConnectionPoll poll, {
-    required DateTime requestedAt,
-    required Object lineage,
-  }) => _applyWithin(lineage, (log) => log.poll(poll, requestedAt));
-
-  bool _applyWithin(
-    Object lineage,
-    ConnectionLog Function(ConnectionLog log) change,
-  ) {
-    if (!ref.mounted || !identical(state.lineage, lineage)) {
-      return false;
-    }
-    value = change(state);
-    return true;
-  }
+  void poll(List<TrackerInfo> open, Int64List details, DateTime readAt) =>
+      _apply((log) => log.poll(open, details, readAt));
 }
 
 @Riverpod(keepAlive: true)
@@ -148,11 +140,18 @@ class DnsQueries extends _$DnsQueries with AutoDisposeNotifierMixin {
     return FixedList(maxDnsQueriesLength);
   }
 
-  void addQuery(DnsQuery value) {
+  void addQueries(Iterable<DnsQuery> values) {
     if (!ref.mounted) {
       return;
     }
-    this.value = state.append(value);
+    value = state.appendAll(values);
+  }
+
+  void startOver() {
+    if (!ref.mounted) {
+      return;
+    }
+    value = FixedList(state.maxLength);
   }
 }
 
@@ -163,12 +162,15 @@ Duration? _noRetry(int retryCount, Object error) => null;
 /// before that.
 @Riverpod(keepAlive: true, retry: _noRetry)
 Future<RuleTable> activeRules(Ref ref) {
-  ref.listen(coreStatusProvider, (previous, next) {
-    if (next == CoreStatus.connected && previous != CoreStatus.connected) {
+  ref.listen(runStateProvider.select((run) => (run.core, run.applies)), (
+    _,
+    next,
+  ) {
+    if (next.$1 == CoreStatus.connected) {
       ref.invalidateSelf();
     }
   });
-  return ref.read(coreHandlerProvider).getRules();
+  return ref.read(coreHandlerProvider).api.getRules();
 }
 
 @Riverpod(keepAlive: true)
@@ -196,14 +198,16 @@ class Providers extends _$Providers with AutoDisposeNotifierMixin {
 
   void setProvider(ExternalProvider? provider) {
     if (provider == null) return;
-    final index = value.indexWhere((item) => item.name == provider.name);
+    final index = value.indexWhere(
+      (item) => item.name == provider.name && item.type == provider.type,
+    );
     if (index == -1) return;
     final newState = List<ExternalProvider>.from(value)..[index] = provider;
     value = newState;
   }
 
   Future<void> syncProviders() async {
-    value = await ref.read(coreHandlerProvider).getExternalProviders();
+    value = await ref.read(coreHandlerProvider).api.providers();
   }
 }
 
@@ -239,7 +243,7 @@ class Traffics extends _$Traffics with AutoDisposeNotifierMixin {
   }
 
   void clear() {
-    value = state.copyWith()..clear();
+    value = state.cleared();
   }
 }
 
@@ -275,15 +279,11 @@ class RunTime extends _$RunTime with AutoDisposeNotifierMixin {
   }
 }
 
-/// What the running Android service was started with: it builds the tunnel
-/// once, so a later change waits for a restart.
+/// The extension's run that is up, as its host reports it.
 @Riverpod(keepAlive: true)
-class RunningVpnOptions extends _$RunningVpnOptions
-    with AutoDisposeNotifierMixin {
+class TunnelUp extends _$TunnelUp with AutoDisposeNotifierMixin {
   @override
-  VpnOptions? build() {
-    return null;
-  }
+  TunnelConnected? build() => null;
 }
 
 /// False while the window is hidden or the Android activity is in the
@@ -305,6 +305,17 @@ class AppVisible extends _$AppVisible with AutoDisposeNotifierMixin {
 
   void _publish() {
     value = _shown && ref.read(screensSeenProvider);
+  }
+}
+
+extension RefreshWhileVisible on Ref {
+  void refreshWhileVisible(Duration wait) {
+    final timer = read(appVisibleProvider) ? Timer(wait, invalidateSelf) : null;
+    onDispose(() => timer?.cancel());
+    listen(
+      appVisibleProvider,
+      (_, visible) => visible ? invalidateSelf() : timer?.cancel(),
+    );
   }
 }
 
@@ -408,6 +419,15 @@ class Groups extends _$Groups with AutoDisposeNotifierMixin {
   }
 }
 
+/// Why the last listing of the groups failed, null once there is one.
+@Riverpod(keepAlive: true)
+class GroupsFailure extends _$GroupsFailure with AutoDisposeNotifierMixin {
+  @override
+  Object? build() {
+    return null;
+  }
+}
+
 @Riverpod(keepAlive: true)
 class DelayDataSource extends _$DelayDataSource with AutoDisposeNotifierMixin {
   DelayMap? _owned;
@@ -418,18 +438,12 @@ class DelayDataSource extends _$DelayDataSource with AutoDisposeNotifierMixin {
     return {};
   }
 
-  void setDelay(Delay delay) {
-    setDelays([delay]);
-  }
-
   /// Publishes a live view, so a dependent that keeps the map must copy it.
   void setDelays(Iterable<Delay> delays) {
     final delayMap = _ownedDelayMap();
     var changed = false;
     for (final delay in delays) {
-      if (delayMap[delay.url]?[delay.name] == delay.value) {
-        continue;
-      }
+      if (delayMap[delay.url]?[delay.name] == delay.value) continue;
       (delayMap[delay.url] ??= {})[delay.name] = delay.value;
       changed = true;
     }
@@ -449,11 +463,17 @@ class DelayDataSource extends _$DelayDataSource with AutoDisposeNotifierMixin {
   }
 }
 
+/// By delay test, the proxy each group stood for when the answer came, of the
+/// proxies that go out through another.
+@Riverpod(keepAlive: true)
+class TestedPicks extends _$TestedPicks with AutoDisposeNotifierMixin {
+  @override
+  Map<String, Map<String, String>> build() => const {};
+}
+
 @Riverpod(keepAlive: true)
 class PendingDelayTests extends _$PendingDelayTests
     with AutoDisposeNotifierMixin {
-  final Map<String, int> _holds = {};
-  final Map<String, int> _runs = {};
   final Map<String, DelayTestPhase> _phases = {};
 
   @override
@@ -461,76 +481,33 @@ class PendingDelayTests extends _$PendingDelayTests
     return const <String, DelayTestPhase>{};
   }
 
-  /// [finished] keys had started, so they give up their run as well as their
-  /// hold; [released] keys never started.
-  void apply({
-    Iterable<String> acquired = const [],
-    Iterable<String> started = const [],
-    Iterable<String> finished = const [],
-    Iterable<String> released = const [],
-  }) {
-    final touched = <String>{};
-    for (final key in acquired) {
-      _holds[key] = (_holds[key] ?? 0) + 1;
-      touched.add(key);
+  void queue(Iterable<String> keys) {
+    if (keys.isEmpty) {
+      return;
     }
-    for (final key in started) {
-      if (_holds.containsKey(key)) {
-        _runs[key] = (_runs[key] ?? 0) + 1;
-        touched.add(key);
-      }
+    for (final key in keys) {
+      _phases[key] = DelayTestPhase.queued;
     }
-    for (final key in finished) {
-      _decrement(_runs, key);
-      _decrement(_holds, key);
-      touched.add(key);
-    }
-    for (final key in released) {
-      _decrement(_holds, key);
-      touched.add(key);
-    }
-    var changed = false;
-    for (final key in touched) {
-      final phase = !_holds.containsKey(key)
-          ? null
-          : _runs.containsKey(key)
-          ? DelayTestPhase.running
-          : DelayTestPhase.queued;
-      if (_phases[key] == phase) {
-        continue;
-      }
-      if (phase == null) {
-        _phases.remove(key);
-      } else {
-        _phases[key] = phase;
-      }
-      changed = true;
-    }
-    if (changed) {
+    _publish();
+  }
+
+  void start(String key) {
+    _phases[key] = DelayTestPhase.running;
+    _publish();
+  }
+
+  void finish(String key) {
+    if (_phases.remove(key) != null) {
       _publish();
     }
   }
 
   void clear() {
-    if (_holds.isEmpty) {
+    if (_phases.isEmpty) {
       return;
     }
-    _holds.clear();
-    _runs.clear();
     _phases.clear();
     _publish();
-  }
-
-  void _decrement(Map<String, int> counts, String key) {
-    final count = counts[key];
-    if (count == null) {
-      return;
-    }
-    if (count > 1) {
-      counts[key] = count - 1;
-    } else {
-      counts.remove(key);
-    }
   }
 
   // A copy per publish would make a run over n nodes O(n²). The view is live,
@@ -567,9 +544,12 @@ class DelayTestingGroups extends _$DelayTestingGroups
 @Riverpod(keepAlive: true)
 class HotKeyFailures extends _$HotKeyFailures with AutoDisposeNotifierMixin {
   @override
-  Map<HotAction, String> build() {
-    return const {};
-  }
+  Map<String, String> build() => followTopic(
+    ref,
+    hotkeysTopic,
+    usual: const {},
+    show: (failures) => state = failures,
+  );
 }
 
 @Riverpod(keepAlive: true)
@@ -580,20 +560,37 @@ class HotKeyRecording extends _$HotKeyRecording with AutoDisposeNotifierMixin {
   }
 }
 
-@Riverpod(keepAlive: true)
-class SystemUiOverlayStyleState extends _$SystemUiOverlayStyleState
-    with AutoDisposeNotifierMixin {
-  @override
-  SystemUiOverlayStyle build() {
-    return const SystemUiOverlayStyle();
-  }
-}
-
 @Riverpod(name: 'coreStatusProvider', keepAlive: true)
 class _CoreStatus extends _$CoreStatus with AutoDisposeNotifierMixin {
   @override
   CoreStatus build() {
-    return CoreStatus.disconnected;
+    final (core, _, _) = followRun(
+      ref,
+      (run) => (run.core, run.session, run.stoppedBy),
+      (told) => state = told.$1,
+    );
+    // The window is there before the host is told to begin.
+    ref.listen(initProvider, (_, _) => state = ref.read(runStateProvider).core);
+    final isToBegin =
+        core == CoreStatus.disconnected &&
+        !ref.read(initProvider) &&
+        ref.read(coreHostingProvider) is! TunnelHosting;
+    return isToBegin ? CoreStatus.connecting : core;
+  }
+}
+
+/// How many Core sessions have ended; each session numbers its connections
+/// and requests from one again.
+@Riverpod(keepAlive: true)
+class EndedCoreSessions extends _$EndedCoreSessions {
+  @override
+  int build() {
+    ref.listen(coreStatusProvider, (previous, next) {
+      if (previous == CoreStatus.connected && next != CoreStatus.connected) {
+        state++;
+      }
+    });
+    return 0;
   }
 }
 
@@ -646,37 +643,41 @@ class Loading extends _$Loading with AutoDisposeNotifierMixin {
   }
 }
 
-@riverpod
-class Items extends _$Items with AutoDisposeNotifierMixin {
-  @override
-  Set<dynamic> build(String key) {
-    return {};
-  }
-}
-
 @Riverpod(keepAlive: true)
 class UpdatingKeys extends _$UpdatingKeys {
+  Set<String> _ofHost = const {};
   final _operations = <String, Set<int>>{};
-  final _scopes = <String, UpdatingScope>{};
   int _operation = 0;
 
   @override
   Set<String> build() {
     ref.listen(coreStatusProvider, (_, next) {
       if (next != CoreStatus.connected) {
-        _discardScope(UpdatingScope.core);
+        _discard(_operations.keys.toList());
       }
     });
-    return const <String>{};
+    return _ofHost = followTopic(
+      ref,
+      updatingTopic,
+      usual: const <String>[],
+      show: (keys) {
+        _ofHost = keys.toSet();
+        _show();
+      },
+    ).toSet();
   }
 
-  int start(String key, {UpdatingScope scope = UpdatingScope.local}) {
+  void _show() {
+    final next = {..._ofHost, ..._operations.keys};
+    if (!setEquals(next, state)) {
+      state = next;
+    }
+  }
+
+  int start(String key) {
     final operation = ++_operation;
     _operations.putIfAbsent(key, () => <int>{}).add(operation);
-    _scopes[key] = scope;
-    if (!state.contains(key)) {
-      state = {...state, key};
-    }
+    _show();
     return operation;
   }
 
@@ -696,66 +697,39 @@ class UpdatingKeys extends _$UpdatingKeys {
     _discard(keys.toList());
   }
 
-  UpdatingScope? scopeOf(String key) => _scopes[key];
-
-  void _discardScope(UpdatingScope scope) {
-    _discard(state.where((key) => _scopes[key] == scope).toList());
-  }
+  /// Not one the host shows.
+  bool isOwn(String key) => _operations.containsKey(key);
 
   void _discard(List<String> keys) {
-    if (keys.isEmpty) {
-      return;
-    }
     for (final key in keys) {
       _operations.remove(key);
-      _scopes.remove(key);
     }
-    final next = state.where((key) => !keys.contains(key)).toSet();
-    if (next.length == state.length) {
-      return;
-    }
-    state = next;
+    _show();
   }
+}
+
+@Riverpod(keepAlive: true)
+KeptScrolls keptScrolls(Ref ref) => KeptScrolls();
+
+/// Under the `updatingKey` of each.
+@Riverpod(keepAlive: true)
+class UpdateFailures extends _$UpdateFailures {
+  @override
+  Map<String, UpdateFailure> build() => _byKey(
+    followTopic(
+      ref,
+      updateFailuresTopic,
+      usual: const <UpdateFailure>[],
+      show: (failures) => state = _byKey(failures),
+    ),
+  );
+
+  Map<String, UpdateFailure> _byKey(List<UpdateFailure> failures) => {
+    for (final failure in failures) failure.item: failure,
+  };
 }
 
 @riverpod
 bool isUpdating(Ref ref, String name) {
   return ref.watch(updatingKeysProvider).contains(name);
-}
-
-@Riverpod(keepAlive: true)
-class CurrentSSID extends _$CurrentSSID with AutoDisposeNotifierMixin {
-  @override
-  String? build() {
-    return null;
-  }
-}
-
-List<Override> buildAppStateOverrides(AppState appState) {
-  return [
-    initProvider.overrideWithBuild((_, _) => appState.isInit),
-    currentPageLabelProvider.overrideWithBuild((_, _) => appState.pageLabel),
-    packagesProvider.overrideWithBuild((_, _) => appState.packages),
-    sortNumProvider.overrideWithBuild((_, _) => appState.sortNum),
-    viewSizeProvider.overrideWithBuild((_, _) => appState.viewSize),
-    sideWidthProvider.overrideWithBuild((_, _) => appState.sideWidth),
-    delayDataSourceProvider.overrideWithBuild((_, _) => appState.delayMap),
-    groupsProvider.overrideWithBuild((_, _) => appState.groups),
-    systemBrightnessProvider.overrideWithBuild((_, _) => appState.brightness),
-    runTimeProvider.overrideWithBuild((_, _) => appState.runTime),
-    providersProvider.overrideWithBuild((_, _) => appState.providers),
-    localIpProvider.overrideWithBuild((_, _) => appState.localIp),
-    requestsProvider.overrideWithBuild((_, _) => appState.requests),
-    versionProvider.overrideWithBuild((_, _) => appState.version),
-    logsProvider.overrideWithBuild((_, _) => appState.logs),
-    trafficsProvider.overrideWithBuild((_, _) => appState.traffics),
-    totalTrafficProvider.overrideWithBuild((_, _) => appState.totalTraffic),
-    authorizedTunEnableProvider.overrideWithBuild(
-      (_, _) => appState.authorizedTunEnable,
-    ),
-    systemUiOverlayStyleStateProvider.overrideWithBuild(
-      (_, _) => appState.systemUiOverlayStyle,
-    ),
-    coreStatusProvider.overrideWithBuild((_, _) => appState.coreStatus),
-  ];
 }

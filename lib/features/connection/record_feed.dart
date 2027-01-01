@@ -7,13 +7,15 @@ import 'package:flutter/widgets.dart';
 /// whether its list follows the newest.
 class RecordFeed<T> extends ChangeNotifier {
   final List<String> Function(T item) _searchFieldsOf;
+  final Expando<String>? _searchTexts;
   var _items = <T>[];
   var _query = '';
   var _following = true;
   var _hovered = false;
   List<T>? _shown;
 
-  RecordFeed(this._searchFieldsOf);
+  RecordFeed(this._searchFieldsOf, {Expando<String>? searchTexts})
+    : _searchTexts = searchTexts;
 
   List<T> get items => _items;
 
@@ -30,7 +32,13 @@ class RecordFeed<T> extends ChangeNotifier {
   bool get isSearching => SearchQuery(_query).isNotEmpty;
 
   List<T> get shown => _shown ??= isSearching
-      ? _items.whereMatches(SearchQuery(_query), _searchFieldsOf).toList()
+      ? _items
+            .whereMatches(
+              SearchQuery(_query),
+              _searchFieldsOf,
+              texts: _searchTexts,
+            )
+            .toList()
       : _items;
 
   void search(String query) {
@@ -81,20 +89,21 @@ class RecordFeed<T> extends ChangeNotifier {
 }
 
 /// A segment's list under the minute each record started in: its empty
-/// state, the scrollbar with a time hint, and following the newest.
+/// state, the scrollbar with a hint of where it is, and following the newest.
 class RecordFeedView<T> extends StatefulWidget {
   final MinuteRows<T> rows;
   final bool isEmpty;
   final bool isSearching;
   final NullStatus nullStatus;
   final ScrollController controller;
-  final DateTime? Function(double fraction) timeAt;
+  final String Function(double fraction) hintAt;
   final bool following;
   final VoidCallback onStopFollowing;
   final VoidCallback onFollow;
 
   /// Whether the pointer rests on a list with records in it, told on desktop.
   final ValueChanged<bool> onHover;
+  final ValueChanged<bool>? onPress;
   final Widget Function(T item) itemBuilder;
   final bool addAutomaticKeepAlives;
 
@@ -105,11 +114,12 @@ class RecordFeedView<T> extends StatefulWidget {
     required this.isSearching,
     required this.nullStatus,
     required this.controller,
-    required this.timeAt,
+    required this.hintAt,
     required this.following,
     required this.onStopFollowing,
     required this.onFollow,
     required this.onHover,
+    this.onPress,
     required this.itemBuilder,
     this.addAutomaticKeepAlives = true,
   });
@@ -119,10 +129,8 @@ class RecordFeedView<T> extends StatefulWidget {
 }
 
 class _RecordFeedViewState<T> extends State<RecordFeedView<T>> {
-  late final _physics = FollowEndScrollPhysics(
-    isFollowing: () => widget.following,
-  );
   var _pointerIn = false;
+  final _pointersDown = <int>{};
 
   @override
   void initState() {
@@ -165,7 +173,7 @@ class _RecordFeedViewState<T> extends State<RecordFeedView<T>> {
       nullStatus: widget.nullStatus,
       child: FloatingScrollbar(
         controller: widget.controller,
-        hintBuilder: (fraction) => widget.timeAt(fraction)?.showFull ?? '',
+        hintBuilder: widget.hintAt,
         child: ScrollToEndBox(
           controller: widget.controller,
           enable: widget.following,
@@ -173,7 +181,10 @@ class _RecordFeedViewState<T> extends State<RecordFeedView<T>> {
           onResumeToEnd: widget.onFollow,
           child: RecordMinuteList<T>(
             rows: widget.rows,
-            physics: _physics,
+            physics: FollowEndScrollPhysics.of(
+              context,
+              isFollowing: () => widget.following,
+            ),
             controller: widget.controller,
             padding: context.listInsets.page(bottom: 16 + context.bottomInset),
             itemBuilder: widget.itemBuilder,
@@ -183,7 +194,26 @@ class _RecordFeedViewState<T> extends State<RecordFeedView<T>> {
       ),
     );
     if (!isDesktopPlatform) {
-      return list;
+      final onPress = widget.onPress;
+      if (onPress == null) {
+        return list;
+      }
+      void lift(PointerEvent event) {
+        if (_pointersDown.remove(event.pointer) && _pointersDown.isEmpty) {
+          onPress(false);
+        }
+      }
+
+      return Listener(
+        onPointerDown: (event) {
+          if (_pointersDown.add(event.pointer) && _pointersDown.length == 1) {
+            onPress(true);
+          }
+        },
+        onPointerUp: lift,
+        onPointerCancel: lift,
+        child: list,
+      );
     }
     return MouseRegion(
       onEnter: (_) => _setPointerIn(true),

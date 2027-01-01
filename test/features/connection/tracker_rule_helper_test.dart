@@ -8,6 +8,7 @@ import 'package:fl_clash/features/connection/tracker_rule_helper.dart';
 import 'package:fl_clash/features/connection/tracker_selection.dart';
 import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/host/host_client.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -30,8 +31,11 @@ class _FakeGlobalRules extends GlobalRules {
   Stream<List<Rule>> build() => Stream.value(initial);
 
   @override
-  void optimistic(List<Rule> next, FutureOr<void> Function() action) {
-    value = next;
+  void optimistic(
+    List<Rule> Function(List<Rule> rules) apply,
+    HostCall<Object?> call,
+  ) {
+    value = apply(value);
   }
 
   @override
@@ -51,8 +55,11 @@ class _FakeProfileRules extends ProfileRules {
   Stream<List<Rule>> build(int profileId) => Stream.value(initial);
 
   @override
-  void optimistic(List<Rule> next, FutureOr<void> Function() action) {
-    value = next;
+  void optimistic(
+    List<Rule> Function(List<Rule> rules) apply,
+    HostCall<Object?> call,
+  ) {
+    value = apply(value);
   }
 
   @override
@@ -82,14 +89,14 @@ class _FakeDisabledRuleIds extends ProfileDisabledRuleIds {
 }
 
 class _FakeSetupAction extends SetupAction {
-  int debounceCount = 0;
+  int applyCount = 0;
 
   @override
   void build() {}
 
   @override
-  void applyProfileDebounce({bool silence = false, bool force = false}) {
-    debounceCount++;
+  void applyProfileLater() {
+    applyCount++;
   }
 }
 
@@ -105,7 +112,7 @@ TrackerInfo _buildTracker({
   DateTime? closedAt,
 }) {
   return TrackerInfo(
-    id: 'conn-1',
+    id: 1,
     start: DateTime(2026, 11, 30),
     closedAt: closedAt,
     metadata: Metadata(
@@ -209,7 +216,6 @@ void main() {
           ruleAction: RuleAction.DOMAIN_SUFFIX,
           content: 'bing.com',
           ruleTarget: 'DIRECT',
-          order: 'a0',
         );
         final matched = findMatchedLocalRule(
           trackerInfo: _buildTracker(
@@ -226,7 +232,6 @@ void main() {
         expect(matched, isNotNull);
         expect(matched!.scope, ConnectionRuleScope.profile);
         expect(matched.rule.id, 8801);
-        expect(matched.rule.order, 'a0');
       },
     );
 
@@ -631,7 +636,6 @@ void main() {
           ruleAction: RuleAction.DOMAIN_SUFFIX,
           content: 'bing.com',
           ruleTarget: 'DIRECT',
-          order: 'a0',
         );
         final tracker = _buildTracker(
           host: 'www.bing.com',
@@ -686,7 +690,6 @@ void main() {
         ruleAction: RuleAction.DOMAIN_SUFFIX,
         content: 'bing.com',
         ruleTarget: 'DIRECT',
-        order: 'a0',
       );
       final fakeProfileRules = _FakeProfileRules(const [matchedRule]);
       final tracker = _buildTracker(
@@ -835,7 +838,7 @@ void main() {
         expect(fakeProfile.saved.length, 1);
         expect(fakeProfile.saved.single.ruleAction, RuleAction.DOMAIN);
         expect(fakeProfile.saved.single.content, 'api.example.com');
-        expect(fakeSetup.debounceCount, 1);
+        expect(fakeSetup.applyCount, 1);
 
         expect(find.text('Apply to Active Connection?'), findsNothing);
         expect(closedCount, 1);
@@ -921,7 +924,6 @@ void main() {
           ruleAction: RuleAction.DOMAIN,
           content: 'gemini.google.com',
           ruleTarget: 'DIRECT',
-          order: 'a0',
         );
         const profileRule = Rule(
           id: 502,
@@ -999,7 +1001,6 @@ void main() {
 
         expect(fakeGlobal.saved.length, 1);
         expect(fakeGlobal.saved.single.id, 501);
-        expect(fakeGlobal.saved.single.order, 'a0');
         expect(fakeGlobal.saved.single.ruleTarget, 'REJECT');
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1132,7 +1133,6 @@ void main() {
         ruleAction: RuleAction.DOMAIN_SUFFIX,
         content: 'bing.com',
         ruleTarget: 'DIRECT',
-        order: 'a0',
       );
       await pumpSection(
         tester,
@@ -1159,7 +1159,6 @@ void main() {
         ruleAction: RuleAction.DOMAIN,
         content: 'ads.example.com',
         ruleTarget: 'REJECT',
-        order: 'a0',
       );
       final disabled = _FakeDisabledRuleIds();
       await tester.pumpWidget(

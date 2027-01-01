@@ -1,5 +1,6 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/host/ip_quality.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter/widgets.dart';
 
@@ -11,6 +12,16 @@ extension IpTypeLabel on IpType {
       IpType.mobile => localizations.ipTypeMobile,
       IpType.business => localizations.ipTypeBusiness,
       IpType.hosting => localizations.ipTypeHosting,
+    };
+  }
+
+  String shortLabel(BuildContext context) {
+    final localizations = context.appLocalizations;
+    return switch (this) {
+      IpType.residential => localizations.ipTypeResidentialShort,
+      IpType.mobile => localizations.ipTypeMobileShort,
+      IpType.business => localizations.ipTypeBusinessShort,
+      IpType.hosting => localizations.ipTypeHostingShort,
     };
   }
 }
@@ -25,13 +36,58 @@ extension IpQualityLevelView on IpQualityLevel {
     };
   }
 
+  String shortLabel(BuildContext context) {
+    final localizations = context.appLocalizations;
+    return switch (this) {
+      IpQualityLevel.good => localizations.ipQualityGoodShort,
+      IpQualityLevel.normal => localizations.ipQualityNormalShort,
+      IpQualityLevel.risky => localizations.ipQualityRiskyShort,
+    };
+  }
+
+  /// For the address itself, which stays plain while there is nothing to say.
   Color? color(BuildContext context) {
+    return this == IpQualityLevel.normal ? null : statusColor(context);
+  }
+
+  Color statusColor(BuildContext context) {
     return switch (this) {
       IpQualityLevel.good => context.colorScheme.success,
-      IpQualityLevel.normal => null,
+      IpQualityLevel.normal => context.colorScheme.warning,
       IpQualityLevel.risky => context.colorScheme.error,
     };
   }
+
+  Color fill(BuildContext context) {
+    return switch (this) {
+      IpQualityLevel.good => context.colorScheme.successFill,
+      IpQualityLevel.normal => context.colorScheme.warningFill,
+      IpQualityLevel.risky => context.colorScheme.errorFill,
+    };
+  }
+}
+
+extension IpFlagLabel on IpFlag {
+  String label(BuildContext context) {
+    final localizations = context.appLocalizations;
+    return switch (this) {
+      IpFlag.vpn => localizations.ipFlagVpn,
+      IpFlag.proxy => localizations.ipFlagProxy,
+      IpFlag.tor => localizations.ipFlagTor,
+      IpFlag.abuser => localizations.ipFlagAbuser,
+    };
+  }
+}
+
+extension IpQualitySourceLabel on IpQualitySource {
+  String get label => switch (this) {
+    IpQualitySource.identMe => 'ident.me',
+    IpQualitySource.ipApiCom => 'ip-api.com',
+    IpQualitySource.ipQuery => 'ipquery.io',
+    IpQualitySource.ipLocate => 'iplocate.io',
+    IpQualitySource.proxyCheck => 'proxycheck.io',
+    IpQualitySource.ipApiIs => 'ipapi.is',
+  };
 }
 
 extension IpQualitySourceStatusLabel on IpQualitySourceStatus {

@@ -1,7 +1,8 @@
 import 'dart:async';
 
+import 'package:fl_clash/core/error_message.dart';
+import 'package:fl_clash/host/app_host.dart';
 import 'package:fl_clash/providers/app.dart';
-import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -27,8 +28,6 @@ class GlobalState {
     return isDebug || appEnv == 'dev';
   }
 
-  String? lastConfigMd5;
-  ConfigCounts? lastConfigCounts;
   bool isAttach = false;
 
   GlobalState._internal();
@@ -38,9 +37,15 @@ class GlobalState {
     return _instance!;
   }
 
-  String get ua => container
-      .read(patchClashConfigProvider.select((state) => state.globalUa))
-      .takeFirstValid([packageInfo.ua]);
+  /// One that is lost cannot be told of, which would be a line itself.
+  void addLog(LogLevel level, String line) {
+    final entry = {
+      'level': level.name,
+      'time': DateTime.now().millisecondsSinceEpoch,
+      'text': line,
+    };
+    unawaited(host.client.tell('records.log', entry).catchError((_) {}));
+  }
 
   Future<T?> loadingRun<T>(
     FutureOr<T> Function() futureFunction, {
@@ -48,20 +53,22 @@ class GlobalState {
     required LoadingTag? tag,
     bool silence = false,
   }) async {
-    return globalState.safeRun(
-      futureFunction,
-      silence: silence,
-      title: title,
-      onStart: () {
-        if (tag != null) {
-          container.read(loadingProvider(tag).notifier).start();
-        }
-      },
-      onEnd: () {
-        if (tag != null) {
-          container.read(loadingProvider(tag).notifier).stop();
-        }
-      },
+    return keepOpenDuring(
+      () => globalState.safeRun(
+        futureFunction,
+        silence: silence,
+        title: title,
+        onStart: () {
+          if (tag != null) {
+            container.read(loadingProvider(tag).notifier).start();
+          }
+        },
+        onEnd: () {
+          if (tag != null) {
+            container.read(loadingProvider(tag).notifier).stop();
+          }
+        },
+      ),
     );
   }
 
@@ -69,9 +76,9 @@ class GlobalState {
   Future<void> batchRun<T>(
     List<T> items,
     Future<void> Function(T item) task, {
-    required String Function(T item) label,
     required int concurrency,
     required LoadingTag? tag,
+    String Function(T item)? labelOf,
   }) async {
     final pool = TaskPool(concurrency);
     final failures = List<UpdatingMessage?>.filled(items.length, null);
@@ -81,15 +88,17 @@ class GlobalState {
           pool.run(() async {
             try {
               await task(item);
-            } catch (e, s) {
+            } catch (e) {
+              final label = labelOf?.call(item) ?? '#${index + 1}';
+              final message = userFacingErrorMessage(
+                e,
+                currentAppLocalizations,
+              );
               commonPrint.log(
-                '${label(item)} ===> ${compactError(e)}, $s',
+                '$label ===> ${compactError(e)}',
                 logLevel: LogLevel.warning,
               );
-              failures[index] = UpdatingMessage(
-                label: label(item),
-                message: userFacingErrorMessage(e, currentAppLocalizations),
-              );
+              failures[index] = UpdatingMessage(label: label, message: message);
             }
           }),
       ]),

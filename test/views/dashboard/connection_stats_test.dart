@@ -1,6 +1,4 @@
-import 'package:fl_clash/core/controller.dart';
-import 'package:fl_clash/core/interface.dart';
-import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/features/connection/connection.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -11,20 +9,18 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mocktail/mocktail.dart';
 
 import '../../helpers/route_cover.dart';
+import '../../helpers/switched_page.dart';
 import '../../helpers/test_app.dart';
 import '../../helpers/test_profiles.dart';
 import '../../helpers/host_scaffold.dart';
-
-class _MockCore extends Mock implements CoreHandlerInterface {}
 
 const _mobileSize = Size(400, 800);
 
 TrackerInfo _request(int index) {
   return TrackerInfo(
-    id: '$index',
+    id: index,
     start: DateTime.utc(2026),
     metadata: Metadata(
       network: 'tcp',
@@ -39,6 +35,23 @@ TrackerInfo _request(int index) {
   );
 }
 
+TrackerInfo _open(int id) {
+  return trackerOf({
+    'id': id,
+    'start': DateTime.utc(2026).millisecondsSinceEpoch,
+    'network': 'tcp',
+    'sourceIp': '127.0.0.1',
+    'sourcePort': 50000,
+    'destinationPort': 443,
+    'host': 'open-$id.test',
+    'inboundType': 'mixed',
+    'chains': const ['Proxy'],
+    'rule': 'MATCH',
+    'upload': 0,
+    'download': 0,
+  });
+}
+
 Finder _stat(String label) => find.descendant(
   of: find.byType(ConnectionStatsCard),
   matching: find.text(label),
@@ -47,16 +60,22 @@ Finder _stat(String label) => find.descendant(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late _MockCore core;
   late ProviderContainer container;
 
+  void holdOpen(int count) {
+    container
+        .read(connectionBookProvider)
+        .apply(
+          ConnectionsReset(
+            ConnectionSnapshot([for (var i = 0; i < count; i++) _open(i)]),
+          ),
+        );
+  }
+
   setUp(() {
-    core = _MockCore();
-    when(() => core.getConnectionCount()).thenAnswer((_) async => 0);
     container = ProviderContainer(
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
-        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
         coreStatusProvider.overrideWithBuild((_, _) => CoreStatus.connected),
       ],
     );
@@ -69,7 +88,9 @@ void main() {
     WidgetTester tester, {
     Size size = _mobileSize,
     Locale? locale,
+    PageTabs? tabs,
   }) async {
+    const card = ConnectionStatsCard();
     container.read(viewSizeProvider.notifier).value = size;
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -82,7 +103,7 @@ void main() {
         child: TestApp(
           locale: locale,
           child: HostScaffold(
-            body: ListView(children: const [ConnectionStatsCard()]),
+            body: ListView(children: [tabs?.wrap(card) ?? card]),
           ),
         ),
       ),
@@ -96,8 +117,44 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   }
 
+  testWidgets('the counts rest while the page is hidden or moves', (
+    tester,
+  ) async {
+    final tabs = PageTabs();
+    await pumpCard(tester, tabs: tabs);
+    final requests = container.read(requestCountProvider.notifier);
+
+    tabs.shown.value = false;
+    await tester.pump();
+    final hidden = await rebuildsDuring(() async {
+      for (var count = 1; count < 4; count++) {
+        requests.value = count;
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+    });
+    expect(hidden[ConnectionStatsCard], isNull);
+
+    tabs.switching.value = true;
+    tabs.shown.value = true;
+    await tester.pump();
+    expect(_stat('3'), findsOneWidget);
+
+    final moving = await rebuildsDuring(() async {
+      requests.value = 5;
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+    expect(moving[ConnectionStatsCard], isNull);
+
+    tabs.switching.value = false;
+    await tester.pumpAndSettle();
+    expect(_stat('5'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
   testWidgets('counts what the Core is holding open', (tester) async {
-    when(() => core.getConnectionCount()).thenAnswer((_) async => 34);
+    holdOpen(34);
 
     await pumpCard(tester);
 
@@ -152,6 +209,28 @@ void main() {
     await teardownCard(tester);
   });
 
+  testWidgets('counts that move while hidden show as the page returns, before '
+      'the next traffic sample', (tester) async {
+    final tabs = PageTabs();
+    container.read(runTimeProvider.notifier).value = 1000;
+    await pumpCard(tester, tabs: tabs);
+    final requests = container.read(requestCountProvider.notifier);
+    requests.value = 7;
+    await tester.pump();
+    expect(_stat('7'), findsOneWidget);
+
+    tabs.shown.value = false;
+    await tester.pump();
+    requests.value = 9;
+    await tester.pump(const Duration(milliseconds: 100));
+    tabs.switching.value = true;
+    tabs.shown.value = true;
+    await tester.pump();
+    expect(_stat('9'), findsOneWidget);
+
+    await teardownCard(tester);
+  });
+
   testWidgets('held counts show once the run stops', (tester) async {
     await holdCounts(tester);
     container.read(runTimeProvider.notifier).value = null;
@@ -173,13 +252,25 @@ void main() {
 
   testWidgets('a count too long for a third of a phone is shortened in any '
       'locale', (tester) async {
-    when(() => core.getConnectionCount()).thenAnswer((_) async => 99999);
+    holdOpen(99999);
     container.read(requestCountProvider.notifier).value = 123456;
 
     await pumpCard(tester, locale: const Locale('zh', 'CN'));
 
     expect(find.text('99,999'), findsOneWidget);
     expect(find.text('123K'), findsOneWidget);
+
+    await teardownCard(tester);
+  });
+
+  testWidgets('a new language relabels the counts', (tester) async {
+    await pumpCard(tester);
+    expect(find.text('Live connections'), findsOneWidget);
+
+    await pumpCard(tester, locale: const Locale('fr'));
+
+    expect(find.text('Connexions en direct'), findsOneWidget);
+    expect(find.text('Live connections'), findsNothing);
 
     await teardownCard(tester);
   });
@@ -219,13 +310,13 @@ void main() {
     final notifier = container.read(requestsProvider.notifier);
     var next = 0;
     while (next < 200) {
-      notifier.addRequest(_request(next++));
+      notifier.addRequests([_request(next++)]);
     }
     await pumpCard(tester);
     await tester.tap(_stat('Recent requests'));
     await tester.pumpAndSettle();
     final list = find.descendant(
-      of: find.byType(RecordFeedView<String>),
+      of: find.byType(RecordFeedView<int>),
       matching: find.byType(Scrollable),
     );
     ScrollPosition position() =>
@@ -237,7 +328,7 @@ void main() {
     for (var frame = 0; frame < 40; frame++) {
       if (frame % 10 == 0) {
         for (var i = 0; i < 5; i++) {
-          notifier.addRequest(_request(next++));
+          notifier.addRequests([_request(next++)]);
         }
       }
       await gesture.moveBy(const Offset(0, -6));
@@ -258,11 +349,11 @@ void main() {
   testWidgets('a page pushed over the card and popped rebuilds none of it', (
     tester,
   ) async {
-    when(() => core.getConnectionCount()).thenAnswer((_) async => 34);
+    holdOpen(34);
     await pumpCard(tester);
 
     expect(
-      await rebuildsWhileCovered<ConnectionStatsCard>(
+      await rebuildsWhileCovered<PressSurface>(
         tester,
         find.byType(ConnectionStatsCard),
       ),

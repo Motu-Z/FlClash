@@ -67,11 +67,18 @@ docs/
 /libclash/
 /android/app/src/main/jniLibs/
 /services/helper/target
+/services/cli/target
+/services/door/target
+/services/host/target
+/services/mcp/target
+/services/query/target
+/services/tunnel/target
+/android/core/jni/target
 /macos/**/Package.resolved
 /macos/build/
 /env.json
 /core_sha256.json
-/plugins/rust_api/.claude/
+/plugins/bridge/.claude/
 /issue-triage/
 devtools_options.yaml
 
@@ -79,6 +86,7 @@ devtools_options.yaml
 .fvm/
 .fvmrc
 /coverage/lcov.info
+
 
 # Local AI agent and editor tooling - keep on disk, never publish
 /AGENTS.md
@@ -93,3 +101,4 @@ devtools_options.yaml
 /.workbuddy-ai/
 /.workbuddy/
 /plugins/rust_api/CLAUDE.md
+/plugins/bridge/CLAUDE.md

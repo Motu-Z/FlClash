@@ -2,13 +2,26 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:fl_clash/common/common.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+
+import 'app_localizations.dart';
+import 'exception.dart';
+import 'file.dart';
+import 'link.dart';
+import 'path.dart';
+import 'system.dart';
 
 class Picker {
   Future<PlatformFile?> pickerFile() async {
     return FilePicker.pickFile(initialDirectory: await appPath.downloadDirPath);
+  }
+
+  Future<({String name, Uint8List bytes})?> pickFileBytes() async {
+    final file = await pickerFile();
+    return file == null
+        ? null
+        : (name: file.name, bytes: await file.readAsBytes());
   }
 
   Future<Uri?> saveFile(String fileName, Uint8List bytes) async {
@@ -17,7 +30,7 @@ class Picker {
       initialDirectory: await appPath.downloadDirPath,
       bytes: bytes,
     );
-    if (!system.isAndroid && uri != null && uri.scheme == 'file') {
+    if (system.isDesktop && uri != null && uri.scheme == 'file') {
       final file = File(uri.toFilePath());
       await file.safeWriteAsBytes(bytes);
     }
@@ -57,12 +70,6 @@ class Picker {
       throw MessageException(currentAppLocalizations.pleaseUploadValidQrcode);
     }
     return url;
-  }
-}
-
-extension PlatformFileExt on PlatformFile {
-  Future<Uint8List> readBytes() {
-    return readAsBytes();
   }
 }
 

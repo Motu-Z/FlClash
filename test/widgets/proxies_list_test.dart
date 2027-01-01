@@ -61,6 +61,7 @@ void main() {
     _RecordingProxiesAction.tested.clear();
     container = ProviderContainer(
       overrides: [
+        coreHasConfigProvider.overrideWithValue(true),
         viewModeProvider.overrideWithValue(viewMode),
         currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
         profilesProvider.overrideWith(() => TestProfiles([profile])),
@@ -159,6 +160,23 @@ void main() {
     final header = tester.getRect(headerOf('G1'));
     final card = tester.getRect(find.byKey(const ValueKey('G1.G1-25')).first);
     expect(card.top, header.bottom);
+  });
+
+  testWidgets('cards grown too narrow for it drop the fill of the delay', (
+    tester,
+  ) async {
+    await pumpList(tester, unfoldSet: {'G0'});
+    final fills = <double, bool>{};
+    for (final width in [390.0, 330.0]) {
+      tester.view.physicalSize = Size(width, 700);
+      await tester.pumpAndSettle();
+      final badge = find.descendant(
+        of: find.byKey(const ValueKey('G0.G0-0')).first,
+        matching: find.byType(PressSurface),
+      );
+      fills[width] = tester.widget<PressSurface>(badge.last).fill.a > 0;
+    }
+    expect(fills, {390: true, 330: false});
   });
 
   testWidgets('a refresh that moves a card to another row keeps its element', (
@@ -469,6 +487,49 @@ void main() {
 
     expect(tester.getRect(headerOf('G2')).top, first.top);
   });
+
+  for (final mode in [ViewMode.mobile, ViewMode.desktop]) {
+    testWidgets('folded groups keep the far selection aligned in $mode', (
+      tester,
+    ) async {
+      await pumpList(
+        tester,
+        groups: [for (var i = 0; i < 80; i++) _group('G$i', 160)],
+        selectedMap: {'G44': 'G44-96'},
+        unfoldSet: {'G44'},
+        viewMode: mode,
+      );
+      final position = tester.state<ScrollableState>(scrollable()).position;
+      final extent = position.maxScrollExtent;
+      final first = tester.getRect(headerOf('G0'));
+      final columns = mode == ViewMode.mobile ? 1 : 2;
+      final stride = tester.getRect(headerOf('G$columns')).top - first.top;
+      position.jumpTo((44 ~/ columns) * stride);
+      await tester.pump();
+      expect(tester.getRect(headerOf('G44')).top, first.top);
+      await tester.tap(actionOf('G44', 'Scroll to selected'));
+      await tester.pumpAndSettle();
+      final header = tester.getRect(headerOf('G44'));
+      final selected = find.byKey(const ValueKey('G44.G44-96')).first;
+      expect(tester.getRect(selected).top, header.bottom);
+      expect(header.top, first.top);
+
+      final action = container.read(proxiesActionProvider.notifier);
+      action.updateCurrentUnfoldSet({});
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      position.jumpTo(0);
+      await tester.pump();
+      action.updateCurrentUnfoldSet({'G44'});
+      await tester.pumpAndSettle();
+      expect(container.read(unfoldSetProvider), {'G44'});
+      expect(position.maxScrollExtent, extent);
+      expect(tester.getRect(headerOf('G0')), first);
+      position.jumpTo((44 ~/ columns) * stride);
+      await tester.pump();
+      expect(tester.getRect(headerOf('G44')), header);
+    });
+  }
 
   testWidgets('scroll to selected stays put without a selection', (
     tester,

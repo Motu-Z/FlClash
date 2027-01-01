@@ -1,5 +1,4 @@
 import 'package:fl_clash/common/app_update.dart';
-import 'package:fl_clash/common/release_asset.dart';
 import 'package:fl_clash/common/release_version.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -58,10 +57,22 @@ void main() {
       );
     });
 
-    test('reads the line from the first prerelease identifier', () {
-      expect(_v('v1.2.0').line, ReleaseLine.dev);
-      expect(_v('v1.2.0-pre.1').line, ReleaseLine.dev);
-      expect(_v('v1.2.0-rs.1+2').line, ReleaseLine.rs);
+    test('publishes only a release and a numbered pre', () {
+      expect(_v('v1.2.0').isPublished, isTrue);
+      expect(_v('v1.2.0-pre.1').isPublished, isTrue);
+      expect(_v('v1.2.0-pre.1+2').isPublished, isTrue);
+      for (final tag in [
+        'v1.2.0+1',
+        'v1.2.0-rs.1',
+        'v1.2.0-rs.1+2',
+        'v1.2.0-pre',
+        'v1.2.0-pre.x',
+        'v1.2.0-pre.1.2',
+        'v1.2.0-beta.1',
+        'v1.2.0-nightly.20261106.394f5bb',
+      ]) {
+        expect(_v(tag).isPublished, isFalse, reason: tag);
+      }
       expect(_v('v1.2.0-pre.1').isPrerelease, isTrue);
       expect(_v('v1.2.0').isPrerelease, isFalse);
     });
@@ -78,31 +89,6 @@ void main() {
       for (final tag in ['v1.2.3', 'v1.2.3-pre.4', 'v1.2.3-rs.1+2']) {
         expect(_v(tag).toString(), tag);
       }
-    });
-  });
-
-  group('releaseTagsNewestFirst', () {
-    const tags = [
-      'v1.2.0',
-      'v1.2.1-rs.3',
-      'v1.2.1-pre.2',
-      'v1.2.1-pre.10',
-      'nightly',
-      'v1.2.1-pre.2+4',
-    ];
-
-    test('orders by version, not by listing', () {
-      expect(releaseTagsNewestFirst(tags, ReleaseLine.dev), [
-        'v1.2.1-pre.10',
-        'v1.2.1-pre.2+4',
-        'v1.2.1-pre.2',
-        'v1.2.0',
-      ]);
-    });
-
-    test('keeps to its own line', () {
-      expect(releaseTagsNewestFirst(tags, ReleaseLine.rs), ['v1.2.1-rs.3']);
-      expect(releaseTagsNewestFirst(['v1.2.0-rs.1'], ReleaseLine.dev), isEmpty);
     });
   });
 

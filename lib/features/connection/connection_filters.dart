@@ -45,7 +45,7 @@ class ConditionFilterController<T extends Object, S extends Enum>
   final bool Function(S status, T item) _statusHolds;
   final String Function(String count) showsText;
   final String Function(String field) valuesInText;
-  final String Function() _conditionTip;
+  final String Function()? _conditionTip;
   final RecordField<T>? Function(RecordFacetKind kind)? _fieldOf;
   final Iterable<String> Function(RecordField<T> field, T item)?
   _suggestedValuesOf;
@@ -62,7 +62,7 @@ class ConditionFilterController<T extends Object, S extends Enum>
     required bool Function(S status, T item) statusHolds,
     required this.showsText,
     required this.valuesInText,
-    required String Function() conditionTip,
+    String Function()? conditionTip,
     RecordField<T>? Function(RecordFacetKind kind)? fieldOf,
     Iterable<String> Function(RecordField<T> field, T item)? suggestedValuesOf,
   }) : _statusHolds = statusHolds,
@@ -72,7 +72,7 @@ class ConditionFilterController<T extends Object, S extends Enum>
 
   bool statusHolds(S status, T item) => _statusHolds(status, item);
 
-  String get conditionTip => _conditionTip();
+  String? get conditionTip => _conditionTip?.call();
 
   /// The field a facet's value widens, as an equals condition on it would.
   RecordField<T>? fieldOf(RecordFacetKind kind) => _fieldOf?.call(kind);
@@ -80,6 +80,43 @@ class ConditionFilterController<T extends Object, S extends Enum>
   /// The values of [field] a draft suggests, which may be fewer than match.
   Iterable<String> suggestedValuesOf(RecordField<T> field, T item) =>
       _suggestedValuesOf?.call(field, item) ?? field.valuesOf(item);
+
+  RecordFilterProps get props => RecordFilterProps(
+    status: _status.name,
+    conditions: [
+      for (final condition in _conditions)
+        ConditionProps(
+          field: condition.field.name,
+          value: condition.value,
+          excludes: condition.excludes,
+          match: condition.match,
+          outcome: condition.outcome,
+        ),
+    ],
+    facets: [
+      for (final filter in filters)
+        FacetProps(kind: filter.kind, value: filter.value),
+    ],
+  );
+
+  void restore(RecordFilterProps props) {
+    _status = statuses.asNameMap()[props.status] ?? statuses.first;
+    final fieldNamed = fields.asNameMap();
+    _conditions = [
+      for (final saved in props.conditions)
+        if (fieldNamed[saved.field] case final field?)
+          RecordCondition(
+            field,
+            saved.value,
+            excludes: saved.excludes,
+            match: saved.match,
+            outcome: saved.outcome,
+          ),
+    ];
+    replaceAll([
+      for (final saved in props.facets) RecordFilter(saved.kind, saved.value),
+    ]);
+  }
 
   S get status => _status;
 
@@ -123,19 +160,15 @@ class ConditionFilterController<T extends Object, S extends Enum>
   }
 
   void replace(Object previous, RecordCondition<T> next) {
-    if (previous is RecordFilter) {
-      remove(previous);
-      addCondition(next);
-      return;
-    }
-    final index = _conditions.indexOf(previous as RecordCondition<T>);
-    if (index < 0 || _conditions.contains(next)) {
-      removeCondition(previous);
-      addCondition(next);
-      return;
-    }
-    _conditions = [..._conditions]..[index] = next;
-    notifyListeners();
+    final index = _conditions.indexWhere((kept) => kept == previous);
+    _conditions = index >= 0 && !_conditions.contains(next)
+        ? ([..._conditions]..[index] = next)
+        : {
+            for (final kept in _conditions)
+              if (kept != previous) kept,
+            next,
+          }.toList();
+    replaceAll([...filters]..remove(previous));
   }
 
   /// Narrows [kind] to [value], dropping the conditions that widened it.
@@ -145,36 +178,22 @@ class ConditionFilterController<T extends Object, S extends Enum>
       for (final condition in _conditions)
         if (condition.excludes || condition.field != field) condition,
     ];
-    clear(kind);
-    add(RecordFilter(kind, value));
-    notifyListeners();
+    replaceAll([
+      for (final filter in filters)
+        if (filter.kind != kind) filter,
+      RecordFilter(kind, value),
+    ]);
   }
 
   void clearConditions() {
     _conditions = [];
-    for (final filter in [...filters]) {
-      remove(filter);
-    }
-    notifyListeners();
+    replaceAll(const []);
   }
 
   /// Notifies as the counts [offer] takes change.
   Listenable get counted => _counted;
 
   int countOf(S status) => _statusCounts[status] ?? 0;
-
-  List<String> selectedOf(RecordFacetKind kind) => [
-    for (final filter in filters)
-      if (filter.kind == kind) filter.value,
-  ];
-
-  void clear(RecordFacetKind kind) {
-    for (final filter in [...filters]) {
-      if (filter.kind == kind) {
-        remove(filter);
-      }
-    }
-  }
 
   @override
   List<T> apply(List<T> items) {
@@ -263,9 +282,6 @@ class ConditionFilterController<T extends Object, S extends Enum>
     return (excluding: excluding, rows: rows);
   }
 
-  /// Counts the statuses only: a page filtered by conditions reads no facet
-  /// options, which would cost a pass over every item on each refresh.
-  @override
   void offer(Iterable<T> items) {
     final offered = items is List<T> ? items : items.toList();
     final statusCounts = {for (final status in statuses) status: 0};
@@ -296,38 +312,78 @@ class ConditionFilterController<T extends Object, S extends Enum>
   }
 }
 
-typedef ConnectionFilterController =
-    ConditionFilterController<TrackerInfo, ConnectionStatus>;
-
-ConnectionFilterController connectionFilters() => ConditionFilterController(
-  facets: trackerInfoFacets,
-  statuses: ConnectionStatus.values,
-  fields: ConnectionField.values,
-  labelOf: (status) => status.label,
-  statusHolds: (status, item) => status.holds(item),
-  showsText: (count) => currentAppLocalizations.conditionShows(count),
-  valuesInText: (field) => currentAppLocalizations.conditionValuesIn(field),
-  conditionTip: () => currentAppLocalizations.conditionTip,
-  fieldOf: (kind) => switch (kind) {
-    RecordFacetKind.app => ConnectionField.app,
-    RecordFacetKind.proxy => ConnectionField.exit,
-    RecordFacetKind.rule => ConnectionField.rule,
-    RecordFacetKind.network => ConnectionField.net,
-    _ => null,
-  },
-  suggestedValuesOf: (field, item) => switch (field) {
-    ConnectionField.host => [
-      item.metadata.host.isNotEmpty ? item.metadata.host : item.title,
-    ],
-    ConnectionField.app => [item.metadata.process],
-    ConnectionField.ip => [item.metadata.destinationIP],
-    _ => field.valuesOf(item),
-  },
-);
-
-extension ConnectionFilters on ConnectionFilterController {
-  bool get mergesRepeats => status == ConnectionStatus.failed;
+extension ConnectionOrderExt on ConnectionOrder {
+  String label(AppLocalizations appLocalizations) => switch (this) {
+    ConnectionOrder.time => appLocalizations.time,
+    ConnectionOrder.total => appLocalizations.totalTraffic,
+    ConnectionOrder.speed => appLocalizations.speed,
+  };
 }
+
+class ConnectionFilterController
+    extends ConditionFilterController<TrackerInfo, ConnectionStatus> {
+  var _order = ConnectionOrder.time;
+
+  ConnectionFilterController()
+    : super(
+        facets: trackerInfoFacets,
+        statuses: ConnectionStatus.values,
+        fields: ConnectionField.values,
+        labelOf: (status) => status.label,
+        statusHolds: (status, item) => status.holds(item),
+        showsText: (count) => currentAppLocalizations.conditionShows(count),
+        valuesInText: (field) =>
+            currentAppLocalizations.conditionValuesIn(field),
+        conditionTip: () => currentAppLocalizations.conditionTip,
+        fieldOf: (kind) => switch (kind) {
+          RecordFacetKind.app => ConnectionField.app,
+          RecordFacetKind.proxy => ConnectionField.exit,
+          RecordFacetKind.rule => ConnectionField.rule,
+          RecordFacetKind.network => ConnectionField.net,
+          _ => null,
+        },
+        suggestedValuesOf: (field, item) => switch (field) {
+          ConnectionField.host => [item.title],
+          ConnectionField.app => [item.metadata.process],
+          ConnectionField.ip => [item.metadata.destinationIP],
+          _ => field.valuesOf(item),
+        },
+      );
+
+  @override
+  RecordFilterProps get props => super.props.copyWith(order: _order);
+
+  @override
+  void restore(RecordFilterProps props) {
+    _order = props.order;
+    super.restore(props);
+  }
+
+  bool get mergesRepeats => status == ConnectionStatus.failed;
+
+  /// Failed rows carry no traffic, so they keep to time.
+  List<ConnectionOrder> get orders => switch (status) {
+    ConnectionStatus.all => const [ConnectionOrder.time, ConnectionOrder.total],
+    ConnectionStatus.active => ConnectionOrder.values,
+    ConnectionStatus.failed => const [],
+  };
+
+  set order(ConnectionOrder order) {
+    if (order == _order) {
+      return;
+    }
+    _order = order;
+    notifyListeners();
+  }
+
+  ConnectionOrder get shownOrder => switch ((status, _order)) {
+    (ConnectionStatus.failed, _) => ConnectionOrder.time,
+    (ConnectionStatus.all, ConnectionOrder.speed) => ConnectionOrder.total,
+    (_, final order) => order,
+  };
+}
+
+ConnectionFilterController connectionFilters() => ConnectionFilterController();
 
 Object trackerRepeatKeyOf(TrackerInfo trackerInfo) {
   final metadata = trackerInfo.metadata;

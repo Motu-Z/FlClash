@@ -17,13 +17,8 @@ import 'tracker_rule_helper.dart';
 /// leaving the connection that raised the question.
 class TrackerLocalRuleSection extends ConsumerWidget {
   final TrackerInfo trackerInfo;
-  final bool atTop;
 
-  const TrackerLocalRuleSection({
-    super.key,
-    required this.trackerInfo,
-    this.atTop = false,
-  });
+  const TrackerLocalRuleSection({super.key, required this.trackerInfo});
 
   void _setEnabled(
     WidgetRef ref, {
@@ -83,7 +78,6 @@ class TrackerLocalRuleSection extends ConsumerWidget {
     };
     final close = TrackerMenuScope.of(context)?.close;
     return generateSection(
-      atTop: atTop,
       title: appLocalizations.localRule,
       items: [
         ListItem(

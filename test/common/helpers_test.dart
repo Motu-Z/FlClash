@@ -1,4 +1,5 @@
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/release_changelog.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:flutter/widgets.dart';
 import 'package:test/test.dart';
@@ -15,24 +16,6 @@ void main() {
 
     test('handles zero', () {
       expect(getDateStringLast2(0), '00');
-    });
-  });
-
-  group('uuidV4', () {
-    test('produces valid UUID v4 format', () {
-      final uuid = uuidV4;
-      expect(
-        RegExp(
-          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-        ).hasMatch(uuid),
-        isTrue,
-      );
-    });
-
-    test('produces unique values', () {
-      final uuid1 = uuidV4;
-      final uuid2 = uuidV4;
-      expect(uuid1, isNot(equals(uuid2)));
     });
   });
 
@@ -254,10 +237,10 @@ void main() {
 
     test('stops at the changelog markers', () {
       const body =
-          '$releaseNotesBeginMarker\n'
+          '$releaseBeginMarker\n'
           '### Features\n'
           '- Item 1\n'
-          '$releaseNotesEndMarker\n'
+          '$releaseEndMarker\n'
           '<a href="FlClash-0.8.96-android-arm64.apk">APK</a>\n'
           '- Not part of the notes\n';
 
@@ -321,41 +304,6 @@ void main() {
 
     test('returns null for more subtags than it understands', () {
       expect(getLocaleForString('a_b_c_d'), isNull);
-    });
-  });
-
-  group('getFileNameForDisposition', () {
-    test('returns null for null input', () {
-      expect(getFileNameForDisposition(null), isNull);
-    });
-
-    test('reads a plain filename parameter', () {
-      expect(
-        getFileNameForDisposition('attachment; filename="profile.yaml"'),
-        'profile.yaml',
-      );
-    });
-
-    test('prefers the encoded filename* parameter', () {
-      expect(
-        getFileNameForDisposition(
-          "attachment; filename=\"fallback.yaml\"; filename*=UTF-8''%E9%85%8D%E7%BD%AE.yaml",
-        ),
-        '配置.yaml',
-      );
-    });
-
-    test('falls back to filename when filename* is malformed', () {
-      expect(
-        getFileNameForDisposition(
-          'attachment; filename*=broken; filename="fallback.yaml"',
-        ),
-        'fallback.yaml',
-      );
-    });
-
-    test('returns null when no filename parameter is present', () {
-      expect(getFileNameForDisposition('attachment'), isNull);
     });
   });
 }

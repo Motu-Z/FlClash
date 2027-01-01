@@ -3,6 +3,8 @@ import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/concord_config.dart';
+
 void main() {
   group('GroupType', () {
     test('parses clash group type aliases case-insensitively', () {
@@ -10,6 +12,8 @@ void main() {
       expect(GroupType.parse('URLTEST'), GroupType.URLTest);
       expect(GroupType.parse('selector'), GroupType.Selector);
       expect(GroupType.parse('loadbalance'), GroupType.LoadBalance);
+      expect(GroupType.parse('Smart'), GroupType.Smart);
+      expect(GroupType.parse('smart'), GroupType.Smart);
     });
 
     test('throws for unsupported group type', () {
@@ -27,6 +31,7 @@ void main() {
     test('marks only computed selection types', () {
       expect(GroupType.URLTest.isComputedSelected, isTrue);
       expect(GroupType.Fallback.isComputedSelected, isTrue);
+      expect(GroupType.Smart.isComputedSelected, isTrue);
       expect(GroupType.Selector.isComputedSelected, isFalse);
     });
   });
@@ -45,10 +50,17 @@ void main() {
   });
 
   group('RuleAction', () {
+    test('knows the rule types the core reads and no others', () {
+      expect({
+        for (final action in RuleAction.values) action.value,
+      }, concordSupportedKeys('rule-types'));
+    });
+
     test('excludes actions that cannot be manually added', () {
       expect(RuleAction.addedRuleActions, isNot(contains(RuleAction.MATCH)));
       expect(RuleAction.addedRuleActions, isNot(contains(RuleAction.RULE_SET)));
       expect(RuleAction.addedRuleActions, isNot(contains(RuleAction.SUB_RULE)));
+      expect(RuleAction.addedRuleActions, isNot(contains(RuleAction.SCRIPT)));
       expect(RuleAction.addedRuleActions, contains(RuleAction.DOMAIN));
     });
 
